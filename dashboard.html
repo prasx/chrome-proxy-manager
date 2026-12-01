@@ -4,6 +4,9 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Proxy Manager — Панель управления</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -216,8 +219,13 @@
 
     <!-- ===== Settings ===== -->
     <div id="page-settings" class="page-content" style="display:none;">
-      <h1 class="page-title">Настройки</h1>
-      <p class="page-subtitle">Управляйте поведением Proxy Manager</p>
+      <div class="settings-page-head">
+        <div>
+          <h1 class="page-title">Настройки</h1>
+          <p class="page-subtitle">Управляйте поведением Proxy Manager</p>
+        </div>
+        <span class="settings-save-badge">Изменения сохраняются автоматически</span>
+      </div>
 
       <div class="settings-summary" aria-label="Текущее состояние">
         <div class="settings-summary__item">
@@ -239,8 +247,13 @@
       </div>
 
       <div class="settings-section">
-        <div class="settings-section-title">Основные</div>
-        <div class="settings-section-desc">Как расширение ведёт себя в фоне и при ошибках загрузки</div>
+        <header class="settings-section__head">
+          <span class="settings-section__num">01</span>
+          <div class="settings-section__copy">
+            <h2 class="settings-section__title">Основные</h2>
+            <p class="settings-section__desc">Как расширение ведёт себя в фоне и при ошибках загрузки</p>
+          </div>
+        </header>
         <div class="field-group">
           <div class="field-row">
             <div class="field-info">
@@ -263,7 +276,7 @@
             </div>
             <button class="toggle-switch" type="button" role="switch" aria-label="Авто-прокси по таймауту" data-key="autoProxyTimeoutEnabled"></button>
           </div>
-          <div class="field-row" id="timeoutRow">
+          <div class="field-row field-row--slider" id="timeoutRow">
             <div class="field-info">
               <div class="field-label">Задержка таймаута</div>
               <div class="field-desc">Время ожидания перед добавлением в прокси</div>
@@ -284,8 +297,13 @@
       </div>
 
       <div class="settings-section">
-        <div class="settings-section-title">Безопасность</div>
-        <div class="settings-section-desc">Защита от утечек и блокировка трафика при сбое прокси</div>
+        <header class="settings-section__head">
+          <span class="settings-section__num">02</span>
+          <div class="settings-section__copy">
+            <h2 class="settings-section__title">Безопасность</h2>
+            <p class="settings-section__desc">Защита от утечек и блокировка трафика при сбое прокси</p>
+          </div>
+        </header>
         <div class="field-group">
           <div class="field-row">
             <div class="field-info">
@@ -306,8 +324,13 @@
       </div>
 
       <div class="settings-section">
-        <div class="settings-section-title">Данные</div>
-        <div class="settings-section-desc">Экспорт, импорт и управление статистикой</div>
+        <header class="settings-section__head">
+          <span class="settings-section__num">03</span>
+          <div class="settings-section__copy">
+            <h2 class="settings-section__title">Данные</h2>
+            <p class="settings-section__desc">Экспорт, импорт и управление статистикой</p>
+          </div>
+        </header>
         <div class="field-group">
           <div class="field-row">
             <div class="field-info">

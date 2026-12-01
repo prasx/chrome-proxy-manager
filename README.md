@@ -34,35 +34,12 @@ Chrome-расширение для выборочной маршрутизаци
   <img src="docs/screenshots/dashboard-overview.png" alt="Обзор панели управления" />
 </p>
 
-### Серверы
-
-<p align="center">
-  <img src="docs/screenshots/dashboard-servers.png" alt="Серверы и проверка прокси" />
-</p>
-
-### Правила
-
-<p align="center">
-  <img src="docs/screenshots/dashboard-rules.png" alt="Правила маршрутизации" />
-</p>
-
-### Логи
-
-<p align="center">
-  <img src="docs/screenshots/dashboard-logs.png" alt="Логи маршрутизации" />
-</p>
-
 ### Настройки
 
 <p align="center">
   <img src="docs/screenshots/dashboard-settings.png" alt="Настройки Proxy Manager" />
 </p>
 
-### Онбординг
-
-<p align="center">
-  <img src="docs/screenshots/onboarding.png" width="700" alt="Мастер настройки прокси" />
-</p>
 
 ## Как работает маршрутизация
 

@@ -842,6 +842,10 @@ function updateTimeoutControls() {
   input.disabled = !settingsData.autoProxyTimeoutEnabled;
   if (row) row.classList.toggle('is-disabled', !settingsData.autoProxyTimeoutEnabled);
   if (output) output.textContent = `${settingsData.autoProxyTimeout} с`;
+  const min = parseInt(input.min, 10) || 2;
+  const max = parseInt(input.max, 10) || 30;
+  const pct = Math.max(0, Math.min(100, ((settingsData.autoProxyTimeout - min) / (max - min)) * 100));
+  input.style.setProperty('--fill', pct + '%');
 }
 
 function saveSettingsData() {

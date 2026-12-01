@@ -4,36 +4,44 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Proxy Manager — Настройки</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
 <div class="settings-app">
 
-  <nav class="settings-nav">
-    <div class="settings-nav-item active" data-tab="general">Общие</div>
-    <div class="settings-nav-item" data-tab="rules">Правила</div>
-    <div class="settings-nav-item" data-tab="security">Безопасность</div>
-    <div class="settings-nav-item" data-tab="about">О расширении</div>
-  </nav>
-
-  <div class="settings-body">
-
-    <div class="back-bar">
+  <header class="settings-header">
+    <div class="settings-header__brand">
       <a class="back-link" id="backLink">
         <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
         Панель управления
       </a>
+      <div class="settings-header__title">
+        <div class="settings-title">Настройки</div>
+        <div class="settings-subtitle">Управляйте поведением Proxy Manager под свои задачи</div>
+      </div>
     </div>
+    <nav class="settings-nav" aria-label="Разделы настроек">
+      <div class="settings-nav-item active" data-tab="general">Общие</div>
+      <div class="settings-nav-item" data-tab="rules">Правила</div>
+      <div class="settings-nav-item" data-tab="security">Безопасность</div>
+      <div class="settings-nav-item" data-tab="about">О расширении</div>
+    </nav>
+  </header>
 
-    <div class="settings-header">
-      <div class="settings-title">Настройки</div>
-      <div class="settings-subtitle">Управляйте поведением Proxy Manager под свои задачи</div>
-    </div>
+  <div class="settings-body">
 
     <!-- General -->
     <div class="settings-section" data-tab="general">
-      <div class="settings-section-title">Основные</div>
-      <div class="settings-section-desc">Поведение расширения при запуске и в фоне</div>
+      <header class="settings-section__head">
+        <span class="settings-section__num">01</span>
+        <div class="settings-section__copy">
+          <h2 class="settings-section__title">Основные</h2>
+          <p class="settings-section__desc">Поведение расширения при запуске и в фоне</p>
+        </div>
+      </header>
       <div class="field-group">
         <div class="field-row">
           <div class="field-info">
@@ -75,42 +83,60 @@
 
     <!-- Rules -->
     <div class="settings-section" data-tab="rules" style="display:none;">
-      <div class="settings-section-title">Правила маршрутизации</div>
-      <div class="settings-section-desc">Укажите, какие сайты открывать через прокси, а какие — напрямую</div>
-
-      <div style="margin-bottom:16px;">
-        <div class="settings-section-title" style="font-size:var(--text-base);">Через прокси</div>
-        <div class="rule-search" style="margin:8px 0;">
-          <span class="rule-search__icon">&#128269;</span>
-          <input type="text" class="rule-search__input" id="settingsProxySearch" placeholder="Поиск..." />
-          <span class="rule-search__count" id="settingsProxyCount"></span>
+      <header class="settings-section__head">
+        <span class="settings-section__num">02</span>
+        <div class="settings-section__copy">
+          <h2 class="settings-section__title">Правила маршрутизации</h2>
+          <p class="settings-section__desc">Укажите, какие сайты открывать через прокси, а какие — напрямую</p>
         </div>
-        <div class="rule-list" id="settingsProxyList"></div>
-        <div class="rule-add" style="margin-top:8px;">
-          <input type="text" placeholder="*.example.com" id="settingsProxyInput" />
-          <button class="primary" id="addSettingsProxyBtn">Добавить</button>
+      </header>
+      <div class="rules-dual">
+        <div class="rule-card">
+          <div class="rule-card__head">
+            <div class="rule-card__title">Через прокси</div>
+            <span class="rule-card__count" id="settingsProxyCount"></span>
+          </div>
+          <div class="rule-card__body">
+            <div class="rule-search">
+              <span class="rule-search__icon">&#128269;</span>
+              <input type="text" class="rule-search__input" id="settingsProxySearch" placeholder="Поиск..." />
+            </div>
+            <div class="rule-list" id="settingsProxyList"></div>
+            <div class="rule-add">
+              <input type="text" placeholder="*.example.com" id="settingsProxyInput" />
+              <button class="primary" id="addSettingsProxyBtn">Добавить</button>
+            </div>
+          </div>
         </div>
-      </div>
-
-      <div>
-        <div class="settings-section-title" style="font-size:var(--text-base);">Напрямую</div>
-        <div class="rule-search" style="margin:8px 0;">
-          <span class="rule-search__icon">&#128269;</span>
-          <input type="text" class="rule-search__input" id="settingsDirectSearch" placeholder="Поиск..." />
-          <span class="rule-search__count" id="settingsDirectCount"></span>
-        </div>
-        <div class="rule-list" id="settingsDirectList"></div>
-        <div class="rule-add" style="margin-top:8px;">
-          <input type="text" placeholder="localhost, *.local" id="settingsDirectInput" />
-          <button class="primary" id="addSettingsDirectBtn">Добавить</button>
+        <div class="rule-card">
+          <div class="rule-card__head">
+            <div class="rule-card__title">Напрямую</div>
+            <span class="rule-card__count" id="settingsDirectCount"></span>
+          </div>
+          <div class="rule-card__body">
+            <div class="rule-search">
+              <span class="rule-search__icon">&#128269;</span>
+              <input type="text" class="rule-search__input" id="settingsDirectSearch" placeholder="Поиск..." />
+            </div>
+            <div class="rule-list" id="settingsDirectList"></div>
+            <div class="rule-add">
+              <input type="text" placeholder="localhost, *.local" id="settingsDirectInput" />
+              <button class="primary" id="addSettingsDirectBtn">Добавить</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- Security -->
     <div class="settings-section" data-tab="security" style="display:none;">
-      <div class="settings-section-title">Безопасность</div>
-      <div class="settings-section-desc">Защита данных и предотвращение утечек</div>
+      <header class="settings-section__head">
+        <span class="settings-section__num">03</span>
+        <div class="settings-section__copy">
+          <h2 class="settings-section__title">Безопасность</h2>
+          <p class="settings-section__desc">Защита данных и предотвращение утечек</p>
+        </div>
+      </header>
       <div class="field-group">
         <div class="field-row">
           <div class="field-info">
@@ -138,20 +164,25 @@
 
     <!-- About -->
     <div class="settings-section" data-tab="about" style="display:none;">
-      <div class="settings-section-title">О расширении</div>
-      <div class="settings-section-desc">Версия, ссылки и управление конфигурацией</div>
+      <header class="settings-section__head">
+        <span class="settings-section__num">04</span>
+        <div class="settings-section__copy">
+          <h2 class="settings-section__title">О расширении</h2>
+          <p class="settings-section__desc">Версия, ссылки и управление конфигурацией</p>
+        </div>
+      </header>
       <div class="field-group">
         <div class="field-row">
           <div class="field-info"><div class="field-label">Версия</div></div>
-          <span id="aboutVersion" style="font:500 var(--text-sm)/1 var(--font-mono);color:var(--muted);"></span>
+          <span id="aboutVersion" class="version-tag"></span>
         </div>
         <div class="field-row">
           <div class="field-info"><div class="field-label">Репозиторий</div></div>
-          <a href="https://github.com/prasx/chrome-proxy-manager" target="_blank" style="font:400 var(--text-sm)/1 var(--font-mono);color:var(--accent);text-decoration:none;">prasx/chrome-proxy-manager</a>
+          <a href="https://github.com/prasx/chrome-proxy-manager" target="_blank" rel="noopener" class="version-tag">prasx/chrome-proxy-manager</a>
         </div>
         <div class="field-row">
           <div class="field-info"><div class="field-label">Лицензия</div></div>
-          <span style="font:400 var(--text-sm)/1 var(--font-body);color:var(--muted);">MIT</span>
+          <span class="version-tag">MIT</span>
         </div>
       </div>
       <div class="settings-actions">
