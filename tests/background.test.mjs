@@ -152,6 +152,11 @@ function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+/** Сбрасывает внутренние кулеры переключения (они живут в контексте sandbox). */
+function resetSwitchCooldown() {
+  vm.runInContext('lastAutoSwitchAt = 0; lastFallbackAt = 0; activeHealthFailures = 0; switchInFlight = false;', sandbox);
+}
+
 function sendMessage(payload) {
   return new Promise((resolve, reject) => {
     const listener = events.message.listeners[events.message.listeners.length - 1];
@@ -291,6 +296,106 @@ test('health check switches to a working reserve and records health', async () =
     assert.equal(status.activeProxy.id, 'p2');
     assert.equal(store.proxyHealth.p1.status, 'offline');
     assert.equal(store.proxyHealth.p2.status, 'online');
+  } finally {
+    sandbox.fetch = originalFetch;
+  }
+});
+
+test('switches to the fastest available proxy when active is down, not the first in the list', async () => {
+  store.proxies = [
+    { id: 'p1', name: 'Main', host: '10.0.0.1', port: 1080, type: 'SOCKS5', enabled: true },
+    { id: 'p2', name: 'Slow', host: '10.0.0.2', port: 1081, type: 'PROXY', enabled: true },
+    { id: 'p3', name: 'Fast', host: '10.0.0.3', port: 1082, type: 'PROXY', enabled: true }
+  ];
+  store.activeProxyId = 'p1';
+  store.proxyHealth = {};
+  await sendMessage({ action: 'getProxyStatus' });
+
+  const originalFetch = sandbox.fetch;
+  let pingCalls = 0;
+  sandbox.fetch = async (url) => {
+    if (String(url).includes('ipify')) throw new Error('active proxy is down');
+    // Каждый ping идёт через свой сервер: первый вызов — p2 (медленный), второй — p3 (быстрый).
+    pingCalls += 1;
+    await delay(pingCalls === 1 ? 120 : 20);
+    return { ok: true, status: 204, json: async () => ({}) };
+  };
+
+  try {
+    resetSwitchCooldown();
+    events.alarm.emit({ name: 'proxyManagerHealth' });
+    await delay(2000);
+
+    const status = await sendMessage({ action: 'getProxyStatus' });
+    assert.equal(status.activeProxy.id, 'p3', 'должен выбрать самый быстрый (p3), а не первый доступный (p2)');
+    // Порядок списка сохранён — серверы не переупорядочиваются.
+    assert.deepEqual(store.proxies.map(p => p.id), ['p1', 'p2', 'p3']);
+    assert.ok(store.proxyHealth.p2.latencyMs > store.proxyHealth.p3.latencyMs, 'p2 медленнее p3');
+  } finally {
+    sandbox.fetch = originalFetch;
+  }
+});
+
+test('keeps the active proxy when it is already the fastest available', async () => {
+  store.proxies = [
+    { id: 'p1', name: 'Main', host: '10.0.0.1', port: 1080, type: 'SOCKS5', enabled: true },
+    { id: 'p2', name: 'Slow', host: '10.0.0.2', port: 1081, type: 'PROXY', enabled: true }
+  ];
+  store.activeProxyId = 'p1';
+  store.proxyHealth = {
+    p2: { status: 'online', latencyMs: 150, ip: '203.0.113.2', checkedAt: Date.now() }
+  };
+  await sendMessage({ action: 'getProxyStatus' });
+
+  const originalFetch = sandbox.fetch;
+  sandbox.fetch = async (url) => {
+    if (String(url).includes('ipify')) {
+      await delay(30);
+      return { ok: true, status: 200, json: async () => ({ ip: '203.0.113.1' }) };
+    }
+    return { ok: true, status: 204, json: async () => ({}) };
+  };
+
+  try {
+    resetSwitchCooldown();
+    events.alarm.emit({ name: 'proxyManagerHealth' });
+    await delay(1200);
+
+    const status = await sendMessage({ action: 'getProxyStatus' });
+    assert.equal(status.activeProxy.id, 'p1', 'активный должен остаться, если он уже самый быстрый');
+  } finally {
+    sandbox.fetch = originalFetch;
+  }
+});
+
+test('switches to a clearly faster available proxy while active is healthy', async () => {
+  store.proxies = [
+    { id: 'p1', name: 'Main', host: '10.0.0.1', port: 1080, type: 'SOCKS5', enabled: true },
+    { id: 'p3', name: 'Fast', host: '10.0.0.3', port: 1082, type: 'PROXY', enabled: true }
+  ];
+  store.activeProxyId = 'p1';
+  store.proxyHealth = {
+    p3: { status: 'online', latencyMs: 30, ip: '203.0.113.3', checkedAt: Date.now() }
+  };
+  await sendMessage({ action: 'getProxyStatus' });
+
+  const originalFetch = sandbox.fetch;
+  sandbox.fetch = async (url) => {
+    if (String(url).includes('ipify')) {
+      await delay(150);
+      return { ok: true, status: 200, json: async () => ({ ip: '203.0.113.1' }) };
+    }
+    await delay(30);
+    return { ok: true, status: 204, json: async () => ({}) };
+  };
+
+  try {
+    resetSwitchCooldown();
+    events.alarm.emit({ name: 'proxyManagerHealth' });
+    await delay(1500);
+
+    const status = await sendMessage({ action: 'getProxyStatus' });
+    assert.equal(status.activeProxy.id, 'p3', 'должен переключиться на заметно более быстрый доступный сервер');
   } finally {
     sandbox.fetch = originalFetch;
   }

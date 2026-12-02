@@ -23,6 +23,10 @@ const AUTO_NOTIFY_COOLDOWN = 30000;
 const RELOAD_COOLDOWN = 5000;
 const FALLBACK_FAILURE_WINDOW = 60000;
 const FALLBACK_COOLDOWN = 30000;
+// Данные о здоровье прокси считаются свежими не дольше 5 минут.
+const HEALTH_FRESH_MS = 5 * 60 * 1000;
+// Минимальная разница в пинге для переключения на «более быстрый» сервер (защита от шума измерений).
+const FASTER_MIN_DELTA_MS = 50;
 const MAINTENANCE_ALARM = 'proxyManagerMaintenance';
 const RESTORE_ALARM = 'proxyManagerRestoreProxy';
 const HEALTH_ALARM = 'proxyManagerHealth';
@@ -93,6 +97,9 @@ let issueMuteUntil = 0;
 let activeHealthFailures = 0;
 let lastAutoSwitchAt = 0;
 let lastHealthIssueAt = 0;
+
+/** Переключение не может идти одновременно из двух путей (здоровье и fallback). */
+let switchInFlight = false;
 
 /** Попытки авто-прокси, чтобы не долбить storage на каждый ресурс. */
 const autoProxyAttempts = new Map();
@@ -600,10 +607,10 @@ function recordProxyFailure(message, options) {
 
   if (recent.length < 2) return;
   proxyFailures.delete(id);
-  switchToFallbackProxy(opts.reason || 'network');
+  void switchToFallbackProxy(opts.reason || 'network');
 }
 
-function switchToFallbackProxy(reason) {
+async function switchToFallbackProxy(reason) {
   const proxies = cachedConfig.proxies.filter(isProxyConfigured);
   if (proxies.length < 2) {
     const active = findProxyById(cachedConfig.proxies, cachedConfig.activeProxyId);
@@ -614,30 +621,9 @@ function switchToFallbackProxy(reason) {
   }
   if (Date.now() - lastFallbackAt < FALLBACK_COOLDOWN) return;
 
-  const currentIndex = proxies.findIndex(p => sameProxyId(p.id, cachedConfig.activeProxyId));
-  if (currentIndex === -1) return;
-
-  const next = proxies[(currentIndex + 1) % proxies.length];
-  lastFallbackAt = Date.now();
-  logRoute('AUTO', 'Proxy fallback',
-    `${proxyLabel(proxies[currentIndex])} → ${proxyLabel(next)} (${reason})`);
-
-  chrome.storage.local.set({
-    activeProxyId: next.id,
-    proxies: [next, ...cachedConfig.proxies.filter(p => !sameProxyId(p.id, next.id))]
-  }, () => {
-    setIssue('fallback',
-      `Прокси ${proxyLabel(proxies[currentIndex])} не отвечает. Активный: ${proxyLabel(next)}`);
-    if (Date.now() - lastFallbackNotifyAt > 5 * 60 * 1000) {
-      lastFallbackNotifyAt = Date.now();
-      chrome.notifications.create({
-        type: 'basic',
-        iconUrl: 'logo.png',
-        title: 'Переключение прокси',
-        message: `Активный прокси: ${proxyLabel(next)}`
-      });
-    }
-  });
+  const switched = await switchToBestProxy(cachedConfig.activeProxyId);
+  if (!switched) return;
+  logRoute('AUTO', 'Proxy fallback', `переключение по приоритету: доступность → пинг (${reason})`);
 }
 
 // ===================== АВТОРИЗАЦИЯ ПРОКСИ =====================
@@ -1225,32 +1211,47 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function switchToHealthyProxy(current) {
-  const configured = cachedConfig.proxies.filter(isProxyConfigured);
-  if (configured.length < 2) return false;
+/**
+ * Переключается на лучший из остальных серверов по приоритету:
+ * 1) доступность (только работающие), 2) меньший пинг.
+ * Порядок списка пользователя используется как резервный критерий при равном пинге,
+ * сам список НЕ переупорядочивается — это исключало «качание» между серверами.
+ */
+async function switchToBestProxy(currentId) {
+  if (switchInFlight || testSession) return false;
+  switchInFlight = true;
+  try {
+    const configured = cachedConfig.proxies.filter(isProxyConfigured);
+    const candidates = configured.filter(p => !sameProxyId(p.id, currentId));
+    if (candidates.length === 0) return false;
 
-  const currentIndex = configured.findIndex(p => sameProxyId(p.id, current.id));
-  const ordered = currentIndex === -1
-    ? configured
-    : configured.slice(currentIndex + 1).concat(configured.slice(0, currentIndex));
+    // Каждый кандидат проверяется отдельно: ping идёт через него.
+    const results = [];
+    for (const candidate of candidates) {
+      const test = await runProxyTest(candidate.id, { fast: true, quiet: true });
+      results.push({ proxy: candidate, test });
+    }
 
-  for (const candidate of ordered) {
-    if (sameProxyId(candidate.id, current.id)) continue;
-    const test = await runProxyTest(candidate.id, { fast: true, quiet: true });
-    if (!test.success) continue;
+    // Доступные — сначала, внутри них — с меньшим пингом.
+    // JS-сортировка устойчивая: равный пинг оставляет пользовательский порядок.
+    const available = results
+      .filter(r => r.test.success)
+      .sort((a, b) => (a.test.latencyMs || 0) - (b.test.latencyMs || 0));
 
+    if (available.length === 0) return false;
+
+    const best = available[0];
+    const current = findProxyById(cachedConfig.proxies, currentId);
     lastAutoSwitchAt = Date.now();
+    lastFallbackAt = Date.now();
     await new Promise(resolve => {
-      chrome.storage.local.set({
-        activeProxyId: candidate.id,
-        proxies: [candidate, ...cachedConfig.proxies.filter(p => !sameProxyId(p.id, candidate.id))]
-      }, resolve);
+      chrome.storage.local.set({ activeProxyId: best.proxy.id }, resolve);
     });
 
     logRoute('AUTO', 'Proxy health',
-      `${proxyLabel(current)} недоступен → ${proxyLabel(candidate)} (${test.latencyMs} мс)`);
+      `${proxyLabel(current)} → ${proxyLabel(best.proxy)} (${best.test.latencyMs} мс)`);
     setIssue('fallback',
-      `Прокси ${proxyLabel(current)} не отвечает. Активный: ${proxyLabel(candidate)}`);
+      `Прокси ${proxyLabel(current)} не отвечает. Активный: ${proxyLabel(best.proxy)}`);
 
     if (Date.now() - lastFallbackNotifyAt > 5 * 60 * 1000) {
       lastFallbackNotifyAt = Date.now();
@@ -1258,12 +1259,86 @@ async function switchToHealthyProxy(current) {
         type: 'basic',
         iconUrl: 'logo.png',
         title: 'Переключение прокси',
-        message: `Активный прокси: ${proxyLabel(candidate)}`
+        message: `Активный прокси: ${proxyLabel(best.proxy)}`
       });
     }
     return true;
+  } finally {
+    switchInFlight = false;
   }
-  return false;
+}
+
+async function switchToHealthyProxy(current) {
+  return switchToBestProxy(current.id);
+}
+
+function getProxyHealth() {
+  return new Promise(resolve => {
+    chrome.storage.local.get(['proxyHealth'], (data) => {
+      resolve(data.proxyHealth && typeof data.proxyHealth === 'object' ? data.proxyHealth : {});
+    });
+  });
+}
+
+/**
+ * Активный прокси работает, но есть более быстрый доступный сервер —
+ * переключаемся на него. Кандидатов берём из свежего кэша здоровья и
+ * подтверждаем пингом перед переключением, чтобы не уйти в мёртвый сервер.
+ */
+async function switchToFasterProxy(activeProxy, activeLatencyMs) {
+  if (switchInFlight || testSession) return false;
+  switchInFlight = true;
+  try {
+    return await switchToFasterProxyCore(activeProxy, activeLatencyMs);
+  } finally {
+    switchInFlight = false;
+  }
+}
+
+async function switchToFasterProxyCore(activeProxy, activeLatencyMs) {
+  const activeLatency = Math.max(0, Math.round(Number(activeLatencyMs) || 0));
+  if (activeLatency <= 0) return false;
+
+  const health = await getProxyHealth();
+  const now = Date.now();
+  const candidates = cachedConfig.proxies
+    .filter(p => isProxyConfigured(p) && !sameProxyId(p.id, activeProxy.id))
+    .map(p => ({ proxy: p, health: health[String(p.id)] }))
+    .filter(({ health }) => health && health.status === 'online'
+      && (now - health.checkedAt) < HEALTH_FRESH_MS
+      && health.latencyMs > 0
+      && health.latencyMs < activeLatency * 0.7
+      && (activeLatency - health.latencyMs) >= FASTER_MIN_DELTA_MS);
+
+  if (candidates.length === 0) return false;
+
+  candidates.sort((a, b) => a.health.latencyMs - b.health.latencyMs);
+  const best = candidates[0];
+
+  // Подтверждаем: сервер действительно доступен и быстрее, чем в кэше.
+  const test = await runProxyTest(best.proxy.id, { fast: true, quiet: true });
+  if (!test.success) return false;
+  if (!(test.latencyMs < activeLatency * 0.7 && (activeLatency - test.latencyMs) >= FASTER_MIN_DELTA_MS)) return false;
+
+  lastAutoSwitchAt = Date.now();
+  lastFallbackAt = Date.now();
+  await new Promise(resolve => {
+    chrome.storage.local.set({ activeProxyId: best.proxy.id }, resolve);
+  });
+  logRoute('AUTO', 'Proxy health',
+    `${proxyLabel(activeProxy)} → ${proxyLabel(best.proxy)} (${test.latencyMs} мс, быстрее)`);
+  setIssue('fallback',
+    `Найден более быстрый прокси. Активный: ${proxyLabel(best.proxy)}`);
+  if (Date.now() - lastFallbackNotifyAt > 5 * 60 * 1000) {
+    lastFallbackNotifyAt = Date.now();
+    chrome.notifications.create({
+      type: 'basic',
+      iconUrl: 'logo.png',
+      title: 'Переключение прокси',
+      message: `Активный прокси: ${proxyLabel(best.proxy)}`
+    });
+  }
+  return true;
 }
 
 async function checkActiveProxyHealth() {
@@ -1283,6 +1358,9 @@ async function checkActiveProxyHealth() {
 
   if (result.success) {
     activeHealthFailures = 0;
+    // Активный доступен — держим его. Переключаемся только на заметно более
+    // быстрый сервер, иначе не трогаем (защита от «качания» из-за шума пинга).
+    await switchToFasterProxy(activeProxy, result.latencyMs);
     return;
   }
 
