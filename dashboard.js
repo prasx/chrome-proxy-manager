@@ -967,7 +967,8 @@ let settingsData = {
   killSwitchEnabled: false,
   notificationsEnabled: true,
   autoSwitchEnabled: true,
-  syncEnabled: false
+  syncEnabled: false,
+  uiLanguage: 'ru'
 };
 
 function updateKillSwitchWarning() {
@@ -991,7 +992,7 @@ function updateSettingsSummary() {
   if (serverState) {
     serverState.textContent = active
       ? (active.name || `${active.host}:${active.port}`)
-      : '—';
+      : '…';
   }
   if (modeState) modeState.textContent = data.autoProxyEnabled ? 'Авто' : 'Ручной';
   if (rulesState) rulesState.textContent = String(data.proxyList.length + data.directList.length);
@@ -1047,7 +1048,7 @@ function saveSettingsData() {
 function initSettingsPage() {
   chrome.storage.local.get(
     ['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout',
-      'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled', 'syncEnabled'],
+      'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled', 'syncEnabled', 'uiLanguage'],
     (result) => {
       settingsData.extensionEnabled = result.extensionEnabled !== false;
       settingsData.autoProxyEnabled = result.autoProxyEnabled !== false;
@@ -1059,6 +1060,16 @@ function initSettingsPage() {
       settingsData.notificationsEnabled = result.notificationsEnabled !== false;
       settingsData.autoSwitchEnabled = result.autoSwitchEnabled !== false;
       settingsData.syncEnabled = result.syncEnabled === true;
+      settingsData.uiLanguage = result.uiLanguage === 'en' ? 'en' : 'ru';
+
+      const languageSelect = $('dashUiLanguage');
+      if (languageSelect) {
+        languageSelect.value = settingsData.uiLanguage;
+        languageSelect.onchange = () => {
+          settingsData.uiLanguage = languageSelect.value === 'en' ? 'en' : 'ru';
+          chrome.storage.local.set({ uiLanguage: settingsData.uiLanguage });
+        };
+      }
 
       document.querySelectorAll('#page-settings .toggle-switch[data-key]').forEach(sw => {
         const key = sw.dataset.key;

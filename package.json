@@ -1,10 +1,10 @@
 {
   "name": "chrome-proxy-manager",
   "private": true,
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "Chrome extension: selective proxy routing via PAC",
   "scripts": {
     "test": "node tests/shared.test.mjs && node tests/background.test.mjs",
-    "check": "node --check shared.js && node --check background.js && node --check popup.js && node --check dashboard.js && node --check onboarding.js && node --check settings.js"
+    "check": "node --check shared.js && node --check i18n.js && node --check background.js && node --check popup.js && node --check dashboard.js && node --check onboarding.js && node --check settings.js"
   }
 }

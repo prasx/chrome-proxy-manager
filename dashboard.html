@@ -268,6 +268,16 @@
         <div class="field-group">
           <div class="field-row">
             <div class="field-info">
+              <div class="field-label" id="dashUiLanguageLabel">Язык</div>
+              <div class="field-desc">Язык интерфейса расширения</div>
+            </div>
+            <select class="select-s language-select" id="dashUiLanguage" aria-labelledby="dashUiLanguageLabel">
+              <option value="ru">Русский</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <div class="field-info">
               <div class="field-label">Расширение включено</div>
               <div class="field-desc">Глобальный переключатель прокси</div>
             </div>
@@ -441,6 +451,7 @@
   </form>
 </aside>
 
+<script src="i18n.js"></script>
 <script src="shared.js"></script>
 <script src="dashboard.js"></script>
 </body>

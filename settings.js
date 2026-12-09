@@ -6,13 +6,14 @@ let settings = {
   webrtcProtectionEnabled: false, killSwitchEnabled: false, notificationsEnabled: true,
   autoSwitchEnabled: true,
   syncEnabled: false,
+  uiLanguage: 'ru',
   proxyList: [], directList: []
 };
 
 // ============= ЗАГРУЗКА =============
 
 function loadSettings(cb) {
-  chrome.storage.local.get(['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled', 'syncEnabled', 'proxyList', 'directList'], (d) => {
+  chrome.storage.local.get(['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled', 'syncEnabled', 'uiLanguage', 'proxyList', 'directList'], (d) => {
     settings.extensionEnabled = d.extensionEnabled !== false;
     settings.autoProxyEnabled = d.autoProxyEnabled !== false;
     settings.autoProxyTimeoutEnabled = d.autoProxyTimeoutEnabled === true;
@@ -23,6 +24,7 @@ function loadSettings(cb) {
     settings.notificationsEnabled = d.notificationsEnabled !== false;
     settings.autoSwitchEnabled = d.autoSwitchEnabled !== false;
     settings.syncEnabled = d.syncEnabled === true;
+    settings.uiLanguage = d.uiLanguage === 'en' ? 'en' : 'ru';
     settings.proxyList = d.proxyList || [];
     settings.directList = d.directList || [];
     renderAll();
@@ -107,10 +109,18 @@ function renderRules() {
 function renderAll() {
   initToggles();
   renderRules();
+  const langSelect = document.getElementById('uiLanguage');
+  if (langSelect) langSelect.value = settings.uiLanguage;
   document.getElementById('aboutVersion').textContent = chrome.runtime.getManifest().version;
 }
 
 // ============= ОБРАБОТЧИКИ =============
+
+document.getElementById('uiLanguage')?.addEventListener('change', (e) => {
+  const language = e.target.value === 'en' ? 'en' : 'ru';
+  settings.uiLanguage = language;
+  chrome.storage.local.set({ uiLanguage: language });
+});
 
 document.getElementById('addSettingsProxyBtn')?.addEventListener('click', () => {
   const input = document.getElementById('settingsProxyInput');
