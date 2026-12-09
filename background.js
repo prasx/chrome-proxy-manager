@@ -59,8 +59,17 @@ const PROXY_ERRORS = [
 const ALL_RETRYABLE_ERRORS = RETRYABLE_ERRORS.concat(PROXY_ERRORS);
 
 const BADGE_COLORS = { P: '#17a34a', D: '#d97706', A: '#2f6feb' };
-const DOT_COLORS = { error: '#dc2626', info: '#f59e0b' };
 const DEFAULT_ICON_PATHS = { 16: 'logo.png', 48: 'logo.png', 128: 'logo.png' };
+const DOT_ICON_PATHS = {
+  error: {
+    16: 'icons/error-16.png', 32: 'icons/error-32.png',
+    48: 'icons/error-48.png', 128: 'icons/error-128.png'
+  },
+  info: {
+    16: 'icons/info-16.png', 32: 'icons/info-32.png',
+    48: 'icons/info-48.png', 128: 'icons/info-128.png'
+  }
+};
 const INFO_DOT_TTL = 15000;
 
 // ===================== СОСТОЯНИЕ =====================
@@ -533,80 +542,31 @@ function showBadge(text) {
 }
 
 let iconDotState = '';
-let iconDotToken = 0;
 let iconDotTimer = null;
-let baseIconBitmap = null;
-
-async function getBaseIconBitmap() {
-  if (baseIconBitmap) return baseIconBitmap;
-  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
-    throw new Error('Canvas недоступен');
-  }
-  const response = await fetch(chrome.runtime.getURL('logo.png'));
-  if (!response.ok) throw new Error('logo.png');
-  baseIconBitmap = await createImageBitmap(await response.blob());
-  return baseIconBitmap;
-}
-
-/** Запасной вариант, если в service worker нет Canvas. */
-function renderIconDotFallback(state) {
-  chrome.action.setBadgeText({ text: state === 'error' ? '!' : 'A' });
-  chrome.action.setBadgeBackgroundColor({ color: DOT_COLORS[state] || '#111111' });
-}
 
 /**
- * Рисует маленькую точку в правом верхнем углу иконки:
- * красную для ошибки, жёлтую для информации (например, смены сервера).
+ * Маленькая точка в правом верхнем углу иконки:
+ * красная для ошибки, жёлтая для информации (смена сервера).
+ * Иконки лежат готовыми PNG-файлами: не зависим от Canvas в service worker
+ * и не показываем текстовый «!» ни при каких условиях.
  */
-async function renderIconDot(state) {
-  const token = ++iconDotToken;
+function renderIconDot(state) {
   if (typeof chrome.action.setIcon !== 'function') return;
-  if (!state) {
-    chrome.action.setIcon({ path: DEFAULT_ICON_PATHS });
-    return;
-  }
-  try {
-    const bitmap = await getBaseIconBitmap();
-    if (token !== iconDotToken) return;
-    const imageData = {};
-    for (const size of [16, 32]) {
-      const canvas = new OffscreenCanvas(size, size);
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(bitmap, 0, 0, size, size);
-      const border = Math.max(1, size * 0.06);
-      const radius = Math.max(2.5, size * 0.17);
-      const pad = Math.max(0.5, size * 0.04);
-      const cx = size - radius - border - pad;
-      const cy = radius + border + pad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius + border, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fillStyle = DOT_COLORS[state] || '#dc2626';
-      ctx.fill();
-      imageData[size] = ctx.getImageData(0, 0, size, size);
-    }
-    if (token !== iconDotToken) return;
-    chrome.action.setIcon({ imageData }, () => {
-      if (chrome.runtime && chrome.runtime.lastError) renderIconDotFallback(state);
-    });
-  } catch (_) {
-    renderIconDotFallback(state);
-  }
+  chrome.action.setIcon({ path: state ? DOT_ICON_PATHS[state] : DEFAULT_ICON_PATHS }, () => {
+    void chrome.runtime.lastError;
+  });
 }
 
 function setIconDot(state, ttlMs) {
   if (iconDotTimer) { clearTimeout(iconDotTimer); iconDotTimer = null; }
   iconDotState = state;
-  void renderIconDot(state);
+  renderIconDot(state);
   if (state === 'info' && ttlMs) {
     iconDotTimer = setTimeout(() => {
       iconDotTimer = null;
       if (iconDotState === 'info') {
         iconDotState = '';
-        void renderIconDot('');
+        renderIconDot('');
       }
     }, ttlMs);
     if (iconDotTimer && typeof iconDotTimer.unref === 'function') iconDotTimer.unref();
@@ -617,7 +577,7 @@ function clearIconDot() {
   if (iconDotTimer) { clearTimeout(iconDotTimer); iconDotTimer = null; }
   if (!iconDotState) return;
   iconDotState = '';
-  void renderIconDot('');
+  renderIconDot('');
 }
 
 /**
