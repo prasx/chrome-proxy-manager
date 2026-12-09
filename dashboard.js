@@ -374,9 +374,8 @@ function renderServers() {
     const isActive = sameProxyId(proxy.id, data.activeProxyId);
     const address = `${proxy.host || '—'}:${proxy.port || '—'}`;
     const type = displayProxyType(proxy.type);
-    const group = String(proxy.group || '').trim();
-    const hasAuth = String(proxy.username || '').trim() !== '' || String(proxy.password || '').trim() !== '';
     const testResult = testResults.get(id) || proxyHealthTestResult(id);
+    const hasAuth = String(proxy.username || '').trim() !== '' || String(proxy.password || '').trim() !== '';
     const roleControls = isActive ? '' : `<div class="role-controls">
       <button class="role-select" type="button" data-id="${escapeHtml(id)}" data-action="select" title="Сделать основным">Сделать основным</button>
       <button class="role-move" type="button" data-id="${escapeHtml(id)}" data-action="up" title="Выше в резервной цепочке" aria-label="Поднять в резервной цепочке" ${index <= 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg></button>
@@ -390,7 +389,6 @@ function renderServers() {
           <div class="server-identity__copy">
             <div class="server-identity__name">${escapeHtml(proxy.name || address)}</div>
             <div class="server-identity__meta">
-              ${group ? `<span class="server-group">${escapeHtml(group)}</span>` : ''}
               ${hasAuth ? '<span class="server-auth">логин</span>' : ''}
             </div>
           </div>
@@ -580,13 +578,6 @@ $('serversAddBtn').addEventListener('click', () => openServerDrawer(null));
 
 // ============= РЕДАКТОР СЕРВЕРА =============
 
-function availableGroups() {
-  return [...new Set([
-    ...data.proxies.map(p => String(p.group || '').trim()),
-    ...data.proxyList.map(r => String(r.group || '').trim())
-  ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
-}
-
 function updateServerAuthHint() {
   const hint = $('serverAuthHint');
   if (!hint) return;
@@ -603,19 +594,12 @@ function updateServerAuthHint() {
 
 function openServerDrawer(id) {
   const proxy = id == null ? null : findProxyById(data.proxies, id);
-  const groupOptions = $('serverGroupOptions');
-  if (groupOptions) {
-    groupOptions.innerHTML = availableGroups()
-      .map(group => `<option value="${escapeHtml(group)}"></option>`)
-      .join('');
-  }
 
   $('serverId').value = proxy ? String(proxy.id) : '';
   $('serverName').value = proxy ? String(proxy.name || '') : `Прокси ${data.proxies.length + 1}`;
   $('serverHost').value = proxy ? String(proxy.host || '') : '';
   $('serverPort').value = proxy ? String(proxy.port || '') : '';
   $('serverType').value = proxy ? (normalizeProxyType(proxy.type) || 'PROXY') : 'PROXY';
-  $('serverGroup').value = proxy ? String(proxy.group || '') : '';
   $('serverUser').value = proxy ? String(proxy.username || '') : '';
   $('serverPass').value = proxy ? String(proxy.password || '') : '';
   $('serverDeleteBtn').hidden = !proxy;
@@ -638,7 +622,6 @@ function saveServerForm(event) {
   const host = $('serverHost').value.trim();
   const port = parseInt($('serverPort').value, 10);
   const type = normalizeProxyType($('serverType').value) || 'PROXY';
-  const group = $('serverGroup').value.trim();
   const username = $('serverUser').value;
   const password = $('serverPass').value;
   const name = $('serverName').value.trim();
@@ -664,7 +647,7 @@ function saveServerForm(event) {
 
     if (id && current) {
       updated = proxies.map(proxy => sameProxyId(proxy.id, id)
-        ? { ...proxy, name, host, port, type, group, username, password }
+        ? { ...proxy, name, host, port, type, username, password }
         : proxy);
       testResults.delete(String(id));
     } else {
@@ -675,7 +658,6 @@ function saveServerForm(event) {
         host,
         port,
         type,
-        group,
         enabled: true,
         username,
         password
@@ -856,11 +838,7 @@ function renderRules() {
   const directContainer = $('directRuleList');
   setupRuleListHandlers(proxyContainer, loadData);
   setupRuleListHandlers(directContainer, loadData);
-  const groups = [...new Set([
-    ...data.proxies.map(p => String(p.group || '').trim()),
-    ...data.proxyList.map(r => String(r.group || '').trim())
-  ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
-  renderSiteList(data.proxyList, proxyContainer, 'proxyList', $('proxyRuleSearch'), $('proxyRuleCount'), groups);
+  renderSiteList(data.proxyList, proxyContainer, 'proxyList', $('proxyRuleSearch'), $('proxyRuleCount'));
   renderSiteList(data.directList, directContainer, 'directList', $('directRuleSearch'), $('directRuleCount'));
 }
 
@@ -917,10 +895,7 @@ function simulateRoute(url, host) {
     site && site.enabled !== false && valid(site.value) && hostMatches(host, site.value, url)
   );
   if (proxyRule) {
-    const groupChain = proxyRule.group
-      ? buildGroupChain(data.proxies, proxyRule.group, activeProxy, data.killSwitchEnabled === true)
-      : null;
-    const chain = groupChain || buildProxyReturnChain(data.proxies, activeProxy, data.killSwitchEnabled === true);
+    const chain = buildProxyReturnChain(data.proxies, activeProxy, data.killSwitchEnabled === true);
     return chain || 'DIRECT';
   }
 
@@ -958,15 +933,15 @@ function testRoute() {
   const directRule = data.directList.find(s => s && s.enabled !== false && hostMatches(host, s.value, url.href));
   const proxyRule = directRule ? null : data.proxyList.find(s => s && s.enabled !== false && hostMatches(host, s.value, url.href));
   const matched = directRule
-    ? { route: 'DIRECT', value: directRule.value, group: '' }
+    ? { route: 'DIRECT', value: directRule.value }
     : proxyRule
-      ? { route: 'PROXY', value: proxyRule.value, group: String(proxyRule.group || '') }
+      ? { route: 'PROXY', value: proxyRule.value }
       : null;
 
   const blocked = /0\.0\.0\.0:0/.test(decision);
   const verdict = blocked ? 'Заблокировано (Kill switch)' : decision === 'DIRECT' ? 'Напрямую' : 'Через прокси';
   const ruleText = matched
-    ? `<code>${escapeHtml(matched.value)}</code> (${matched.route === 'PROXY' ? 'прокси' : 'напрямую'}${matched.group ? `, группа ${escapeHtml(matched.group)}` : ''})`
+    ? `<code>${escapeHtml(matched.value)}</code> (${matched.route === 'PROXY' ? 'прокси' : 'напрямую'})`
     : 'нет совпадений';
 
   box.innerHTML =
@@ -1170,7 +1145,6 @@ function copyDiagnostics() {
       port: p.port || '',
       type: p.type || '',
       enabled: p.enabled !== false,
-      group: p.group || '',
       hasAuth: Boolean(String(p.username || '').trim() || String(p.password || '').trim())
     }));
     const health = d.proxyHealth && typeof d.proxyHealth === 'object' ? d.proxyHealth : {};

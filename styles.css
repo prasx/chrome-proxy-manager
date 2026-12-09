@@ -1150,36 +1150,6 @@ html, body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.site-item__copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-}
-.site-item__meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.site-item__meta:empty { display: none; }
-.site-item__meta-label {
-  font: 400 10px/1.4 var(--font-body);
-  color: var(--muted);
-}
-.site-item__group {
-  max-width: 104px;
-  padding: 2px 4px;
-  font: 400 10px/1.2 var(--font-body);
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.site-item__group:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .site-item__actions {  display: flex;
   align-items: center;
   gap: 6px;
@@ -2685,7 +2655,6 @@ body.popup-body {
   gap: 4px;
   margin-top: 4px;
 }
-.server-group,
 .server-auth {
   display: inline-flex;
   align-items: center;

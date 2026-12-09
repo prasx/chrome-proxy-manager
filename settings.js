@@ -6,13 +6,13 @@ let settings = {
   webrtcProtectionEnabled: false, killSwitchEnabled: false, notificationsEnabled: true,
   autoSwitchEnabled: true,
   syncEnabled: false,
-  proxyList: [], directList: [], proxies: []
+  proxyList: [], directList: []
 };
 
 // ============= ЗАГРУЗКА =============
 
 function loadSettings(cb) {
-  chrome.storage.local.get(['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled', 'syncEnabled', 'proxyList', 'directList', 'proxies'], (d) => {
+  chrome.storage.local.get(['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled', 'syncEnabled', 'proxyList', 'directList'], (d) => {
     settings.extensionEnabled = d.extensionEnabled !== false;
     settings.autoProxyEnabled = d.autoProxyEnabled !== false;
     settings.autoProxyTimeoutEnabled = d.autoProxyTimeoutEnabled === true;
@@ -25,7 +25,6 @@ function loadSettings(cb) {
     settings.syncEnabled = d.syncEnabled === true;
     settings.proxyList = d.proxyList || [];
     settings.directList = d.directList || [];
-    settings.proxies = d.proxies || [];
     renderAll();
     if (cb) cb();
   });
@@ -97,12 +96,8 @@ function renderRules() {
   const directContainer = document.getElementById('settingsDirectList');
   setupRuleListHandlers(proxyContainer, loadSettings);
   setupRuleListHandlers(directContainer, loadSettings);
-  const groups = [...new Set([
-    ...(settings.proxies || []).map(p => String(p.group || '').trim()),
-    ...settings.proxyList.map(r => String(r.group || '').trim())
-  ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
   renderSiteList(settings.proxyList, proxyContainer, 'proxyList',
-    document.getElementById('settingsProxySearch'), document.getElementById('settingsProxyCount'), groups);
+    document.getElementById('settingsProxySearch'), document.getElementById('settingsProxyCount'));
   renderSiteList(settings.directList, directContainer, 'directList',
     document.getElementById('settingsDirectSearch'), document.getElementById('settingsDirectCount'));
 }

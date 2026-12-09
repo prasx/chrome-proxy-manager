@@ -199,10 +199,9 @@ function configSignature(config) {
     kill: config.killSwitchEnabled === true,
     active: config.activeProxyId == null ? null : String(config.activeProxyId),
     proxies: (config.proxies || []).map(p => [
-      String(p.id), p.enabled !== false, normalizeProxyType(p.type), norm(p.host), String(p.port == null ? '' : p.port),
-      norm(p.group)
+      String(p.id), p.enabled !== false, normalizeProxyType(p.type), norm(p.host), String(p.port == null ? '' : p.port)
     ]),
-    proxy: (config.proxyList || []).map(s => [norm(s.value), s.enabled !== false, norm(s.group)]),
+    proxy: (config.proxyList || []).map(s => [norm(s.value), s.enabled !== false]),
     direct: (config.directList || []).map(s => [norm(s.value), s.enabled !== false])
   });
 }

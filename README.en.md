@@ -18,7 +18,6 @@ A Chrome extension for per-site traffic routing through local and remote proxies
 - **Modes** — a compact **Auto / Manual** switch in the popup header.
 - **Two rule lists** — “Via proxy” and “Direct”; the direct list wins.
 - **Multiple proxy servers** — a primary server, a fallback chain and background health checks. The primary is chosen in the “Role” column, reserves can be reordered, and the popup has a quick server switcher. If the primary does not respond, the extension tests reserves with a fast ping and switches to a working one; auto-switching can be turned off.
-- **Server groups and per-rule server** — a server can belong to a group, and a proxy rule can select one. Requests matching that rule use the group chain; other requests use the general chain.
 - **Route tester (PAC debug)** — enter a URL in the dashboard to see whether it goes via proxy or direct, which rule matched and what chain the PAC returned.
 - **Fast ping** — IP-check requests run in parallel; a single request has a 6 s timeout (8 s for an explicit dashboard test) so a slow proxy is not dropped before CONNECT. “Test all” runs servers one by one; statuses and latency are shown in the table.
 - **HTTP/HTTPS proxy auth** — username and password are supplied automatically. Chrome does not support SOCKS4/SOCKS5 authentication through extensions; the UI warns about it.
@@ -71,13 +70,9 @@ SOCKS5 127.0.0.1:1080; SOCKS5 192.168.1.2:1080; DIRECT
 
 On proxy errors (`ERR_PROXY_CONNECTION_FAILED`, `ERR_TUNNEL_CONNECTION_FAILED` and similar) the extension logs the failure and, after repeated errors, switches the active server. The IP-test mode does not change the active server and always restores the working configuration.
 
-## Server groups and per-rule server
-
-Every server has an optional **“Group”** field, and every rule in the “Via proxy” list has a group selector. If a group is selected, the PAC returns a chain made only of servers in that group (the active server first if it belongs to the group); rules without a group use the general chain. If the group is empty or was deleted, the rule falls back to the general chain.
-
 ## Route tester
 
-The “Rules” page has a **“Check route”** block: enter a URL and the extension runs the same PAC Chrome receives, showing the decision (`DIRECT`, a proxy chain or a Kill-switch block), the matched rule and its group.
+The “Rules” page has a **“Check route”** block: enter a URL and the extension runs the same PAC Chrome receives, showing the decision (`DIRECT`, a proxy chain or a Kill-switch block) and the matched rule.
 
 ## Sync
 

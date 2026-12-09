@@ -168,39 +168,6 @@ test('PAC without configured proxies is direct, or blocked when kill switch is o
   assert.match(kill, /return "PROXY 0\.0\.0\.0:0";\n}$/);
 });
 
-test('rule group uses its own proxy chain', () => {
-  const config = {
-    proxies: [
-      proxy({ id: 'a', host: 'a.test', port: 1080, type: 'SOCKS5' }),
-      proxy({ id: 'b', host: 'b.test', port: 8080, type: 'PROXY', group: 'NL' }),
-      proxy({ id: 'c', host: 'c.test', port: 8081, type: 'PROXY', group: 'NL' })
-    ],
-    activeProxyId: 'a',
-    directList: [],
-    proxyList: [
-      { id: 'r1', value: 'grouped.test', enabled: true, group: 'NL' },
-      rule('plain.test')
-    ],
-    killSwitchEnabled: false
-  };
-  const sandbox = {};
-  vm.runInNewContext(generatePAC(config), sandbox);
-  const proxyFor = sandbox.FindProxyForURL;
-
-  assert.equal(
-    proxyFor('https://grouped.test/', 'grouped.test'),
-    'PROXY b.test:8080; PROXY c.test:8081; DIRECT'
-  );
-  assert.match(proxyFor('https://plain.test/', 'plain.test'), /^SOCKS5 a\.test:1080; /);
-
-  const kill = {};
-  vm.runInNewContext(generatePAC({ ...config, killSwitchEnabled: true }), kill);
-  assert.equal(
-    kill.FindProxyForURL('https://grouped.test/', 'grouped.test'),
-    'PROXY b.test:8080; PROXY c.test:8081'
-  );
-});
-
 test('generated PAC routes real URLs correctly', () => {  const config = {
     proxies: [
       proxy({ id: 'a', host: 'a.test', port: 1080, type: 'SOCKS5' }),
