@@ -112,7 +112,7 @@ function renderIssue() {
 }
 
 function render() {
-  renderServerPicker();
+  renderServerMenu();
   const ksBadge = $('killSwitchBadge');
   if (ksBadge) {
     const configured = state.data.proxies.filter(isProxyConfigured).length;
@@ -201,30 +201,49 @@ function render() {
   setText('checkedAt', '');
 }
 
-// ============= ПЕРЕКЛЮЧАТЕЛЬ СЕРВЕРОВ =============
+// ============= МЕНЮ СЕРВЕРОВ =============
 
-function renderServerPicker() {
-  const select = $('serverSelect');
-  if (!select) return;
+function renderServerMenu() {
+  const menu = $('serverMenu');
+  if (!menu) return;
 
   const configured = state.data.proxies.filter(isProxyConfigured);
+  const health = state.data.proxyHealth || {};
   if (configured.length === 0) {
-    select.innerHTML = '<option value="">Нет настроенных серверов</option>';
-    select.disabled = true;
+    menu.innerHTML = '<div class="server-menu__empty">Нет настроенных серверов</div>';
     return;
   }
 
-  select.disabled = false;
-  const health = state.data.proxyHealth || {};
-  select.innerHTML = configured.map(proxy => {
+  menu.innerHTML = configured.map(proxy => {
     const item = health[String(proxy.id)];
-    const latency = item && item.status === 'online' && item.latencyMs
-      ? ` — ${Math.round(item.latencyMs)} мс`
-      : '';
-    const label = `${proxy.name || `${proxy.host}:${proxy.port}`}${latency}`;
-    const selected = sameProxyId(proxy.id, state.data.activeProxyId) ? ' selected' : '';
-    return `<option value="${escapeHtml(String(proxy.id))}"${selected}>${escapeHtml(label)}</option>`;
+    const active = sameProxyId(proxy.id, state.data.activeProxyId);
+    const dot = item && item.status === 'online' ? 'is-on' : item && item.status === 'offline' ? 'is-off' : '';
+    const meta = item && item.status === 'online' && item.latencyMs
+      ? `${Math.round(item.latencyMs)} мс`
+      : item && item.status === 'offline' ? 'не отвечает' : '';
+    return `<button type="button" class="server-menu__item${active ? ' is-active' : ''}" role="option" aria-selected="${active}" data-id="${escapeHtml(String(proxy.id))}">
+      <span class="server-menu__dot ${dot}" aria-hidden="true"></span>
+      <span class="server-menu__name">${escapeHtml(proxy.name || `${proxy.host}:${proxy.port}`)}</span>
+      <span class="server-menu__meta">${escapeHtml(meta)}</span>
+    </button>`;
   }).join('');
+}
+
+function openServerMenu() {
+  const menu = $('serverMenu');
+  const button = $('serverMenuBtn');
+  if (!menu || !button) return;
+  renderServerMenu();
+  menu.hidden = false;
+  button.setAttribute('aria-expanded', 'true');
+}
+
+function closeServerMenu() {
+  const menu = $('serverMenu');
+  const button = $('serverMenuBtn');
+  if (!menu || !button) return;
+  menu.hidden = true;
+  button.setAttribute('aria-expanded', 'false');
 }
 
 // ============= ПРОВЕРКА ПРОКСИ =============
@@ -325,15 +344,32 @@ $('manageRulesBtn').addEventListener('click', () => openDashboard('#rules'));
 $('refreshBtn').addEventListener('click', probe);
 $('refreshDomainsBtn').addEventListener('click', () => loadPageDomains());
 
-$('serverSelect').addEventListener('change', () => {
-  const select = $('serverSelect');
-  const id = select.value;
+$('serverMenuBtn').addEventListener('click', () => {
+  const menu = $('serverMenu');
+  if (!menu) return;
+  if (menu.hidden) openServerMenu();
+  else closeServerMenu();
+});
+
+$('serverMenu').addEventListener('click', (event) => {
+  const item = event.target.closest('.server-menu__item');
+  if (!item) return;
+  const id = item.dataset.id;
   if (!id) return;
-  select.disabled = true;
+  closeServerMenu();
   chrome.storage.local.set({ activeProxyId: id }, () => {
-    select.disabled = false;
     loadData({ probe: true });
   });
+});
+
+document.addEventListener('click', (event) => {
+  if (event.target.closest('.power-grid__item--server')) return;
+  if (!$('serverMenu') || $('serverMenu').hidden) return;
+  closeServerMenu();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeServerMenu();
 });
 
 $('issueLogsBtn').addEventListener('click', () => openDashboard('#activity'));

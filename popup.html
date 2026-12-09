@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=420" />
 <title>Proxy Manager</title>
+<meta name="description" content="Статус активного прокси и маршруты доменов открытой вкладки." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -43,17 +44,23 @@
     </div>
 
     <dl class="power-grid">
-      <div class="power-grid__item">
+      <div class="power-grid__item power-grid__item--server">
         <dt>Прокси</dt>
-        <dd id="proxyName">—</dd>
+        <dd>
+          <button class="server-trigger" id="serverMenuBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
+            <span id="proxyName">…</span>
+            <svg class="server-trigger__chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="server-menu" id="serverMenu" role="listbox" aria-label="Активный прокси-сервер" hidden></div>
+        </dd>
       </div>
       <div class="power-grid__item">
         <dt>Внешний IP</dt>
-        <dd id="proxyIp">—</dd>
+        <dd id="proxyIp">…</dd>
       </div>
       <div class="power-grid__item">
         <dt>Отклик</dt>
-        <dd id="latency">—</dd>
+        <dd id="latency">…</dd>
       </div>
     </dl>
 
@@ -64,13 +71,8 @@
     </div>
   </section>
 
-  <div class="server-picker">
-    <label class="server-picker__label" for="serverSelect">Сервер</label>
-    <select class="server-picker__select" id="serverSelect" aria-label="Активный прокси-сервер"></select>
-  </div>
-
   <div class="issue-banner" id="issueBanner" hidden aria-live="polite">
-    <span class="issue-banner__mark" aria-hidden="true">!</span>
+    <span class="issue-banner__mark" aria-hidden="true"></span>
     <div class="issue-banner__copy">
       <div class="issue-banner__title" id="issueTitle">Ошибка прокси</div>
       <div class="issue-banner__text" id="issueText"></div>

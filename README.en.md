@@ -20,7 +20,6 @@ A Chrome extension for per-site traffic routing through local and remote proxies
 - **Multiple proxy servers** — a primary server, a fallback chain and background health checks. The primary is chosen in the “Role” column, reserves can be reordered, and the popup has a quick server switcher. If the primary does not respond, the extension tests reserves with a fast ping and switches to a working one; auto-switching can be turned off.
 - **Server groups and per-rule server** — a server can belong to a group, and a proxy rule can select one. Requests matching that rule use the group chain; other requests use the general chain.
 - **Route tester (PAC debug)** — enter a URL in the dashboard to see whether it goes via proxy or direct, which rule matched and what chain the PAC returned.
-- **Latency history and jitter** — the dashboard keeps the last checks of every server, draws a sparkline and calculates jitter.
 - **Fast ping** — IP-check requests run in parallel; a single request has a 6 s timeout (8 s for an explicit dashboard test) so a slow proxy is not dropped before CONNECT. “Test all” runs servers one by one; statuses and latency are shown in the table.
 - **HTTP/HTTPS proxy auth** — username and password are supplied automatically. Chrome does not support SOCKS4/SOCKS5 authentication through extensions; the UI warns about it.
 - **Auto-proxy** — unreachable sites are added to the proxy list on load errors or timeout.
@@ -79,10 +78,6 @@ Every server has an optional **“Group”** field, and every rule in the “Via
 ## Route tester
 
 The “Rules” page has a **“Check route”** block: enter a URL and the extension runs the same PAC Chrome receives, showing the decision (`DIRECT`, a proxy chain or a Kill-switch block), the matched rule and its group.
-
-## Latency history and jitter
-
-Every successful server check adds a point to the history (last 60). The servers table shows a latency sparkline and jitter — the average latency change between checks. The history is stored in `chrome.storage.local`.
 
 ## Sync
 

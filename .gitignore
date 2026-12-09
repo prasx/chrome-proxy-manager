@@ -2,3 +2,4 @@
 .vscode
 .agents
 node_modules/
+.hallmark/

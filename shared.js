@@ -844,7 +844,7 @@ function ruleGroupSelect(site, listType, groups) {
       return `<option value="${escapeHtml(group)}"${selected}>${escapeHtml(group)}</option>`;
     }))
     .join('');
-  return `<select class="site-item__group" data-id="${escapeHtml(site.id)}" data-list="${listType}" aria-label="Группа серверов для ${escapeHtml(site.value)}">${options}</select>`;
+  return `<span class="site-item__meta-label">группа</span><select class="site-item__group" data-id="${escapeHtml(site.id)}" data-list="${listType}" aria-label="Группа серверов для ${escapeHtml(site.value)}">${options}</select>`;
 }
 
 /**
@@ -889,9 +889,11 @@ function renderSiteList(sites, container, listType, searchInput, countEl, ruleGr
       const toggleLabel = mainSite.enabled ? 'Отключить' : 'Включить';
 
       const subsHtml = otherSites.map(site => `<div class="site-item subdomain-item">
-          <div class="site-item__name">${escapeHtml(site.value)}</div>
+          <div class="site-item__copy">
+            <div class="site-item__name">${escapeHtml(site.value)}</div>
+            <div class="site-item__meta">${ruleGroupSelect(site, listType, ruleGroups)}</div>
+          </div>
           <div class="site-item__actions">
-            ${ruleGroupSelect(site, listType, ruleGroups)}
             <button type="button" class="site-item__toggle ${site.enabled ? 'active' : ''}" role="switch" aria-checked="${site.enabled ? 'true' : 'false'}" aria-label="${site.enabled ? 'Отключить' : 'Включить'}: ${escapeHtml(site.value)}" data-id="${escapeHtml(site.id)}" data-list="${listType}"></button>
             <button type="button" class="delete-btn" aria-label="Удалить ${escapeHtml(site.value)}" data-id="${escapeHtml(site.id)}" data-list="${listType}">&times;</button>
           </div>
@@ -899,12 +901,14 @@ function renderSiteList(sites, container, listType, searchInput, countEl, ruleGr
 
       groupDiv.innerHTML = `<div class="domain-group__header" data-group="${escapeHtml(group.base)}">
         <button type="button" class="domain-group__expand" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="${expanded ? 'Свернуть' : 'Развернуть'} группу ${escapeHtml(group.base)}">${expanded ? '&#9660;' : '&#9654;'}</button>
-        <div class="site-item__name">${escapeHtml(mainSite.value)}
-          <span class="sub-count on" title="Включено">${enabledCount}</span>
-          ${disabledCount > 0 ? `<span class="sub-count off" title="Отключено">${disabledCount}</span>` : ''}
+        <div class="site-item__copy">
+          <div class="site-item__name">${escapeHtml(mainSite.value)}
+            <span class="sub-count on" title="Включено">${enabledCount}</span>
+            ${disabledCount > 0 ? `<span class="sub-count off" title="Отключено">${disabledCount}</span>` : ''}
+          </div>
+          <div class="site-item__meta">${ruleGroupSelect(mainSite, listType, ruleGroups)}</div>
         </div>
         <div class="site-item__actions">
-          ${ruleGroupSelect(mainSite, listType, ruleGroups)}
           <button type="button" class="site-item__toggle ${mainSite.enabled ? 'active' : ''}" role="switch" aria-checked="${mainSite.enabled ? 'true' : 'false'}" aria-label="${toggleLabel}: ${escapeHtml(mainSite.value)}" data-id="${escapeHtml(mainSite.id)}" data-list="${listType}"></button>
           <button type="button" class="delete-btn" aria-label="Удалить ${escapeHtml(mainSite.value)}" data-id="${escapeHtml(mainSite.id)}" data-list="${listType}">&times;</button>
         </div>
@@ -913,9 +917,11 @@ function renderSiteList(sites, container, listType, searchInput, countEl, ruleGr
     } else {
       const site = group.sites[0];
       groupDiv.innerHTML = `<div class="site-item">
-        <div class="site-item__name">${escapeHtml(site.value)}</div>
+        <div class="site-item__copy">
+          <div class="site-item__name">${escapeHtml(site.value)}</div>
+          <div class="site-item__meta">${ruleGroupSelect(site, listType, ruleGroups)}</div>
+        </div>
         <div class="site-item__actions">
-          ${ruleGroupSelect(site, listType, ruleGroups)}
           <button type="button" class="site-item__toggle ${site.enabled ? 'active' : ''}" role="switch" aria-checked="${site.enabled ? 'true' : 'false'}" aria-label="${site.enabled ? 'Отключить' : 'Включить'}: ${escapeHtml(site.value)}" data-id="${escapeHtml(site.id)}" data-list="${listType}"></button>
           <button type="button" class="delete-btn" aria-label="Удалить ${escapeHtml(site.value)}" data-id="${escapeHtml(site.id)}" data-list="${listType}">&times;</button>
         </div>

@@ -1612,34 +1612,18 @@ async function probeActiveProxy(options = {}) {
 
 function recordProxyHealth(proxy, status, details = {}) {
   if (!proxy || !proxy.id) return;
-  const id = String(proxy.id);
-  chrome.storage.local.get(['proxyHealth', 'proxyHistory'], (data) => {
+  chrome.storage.local.get(['proxyHealth'], (data) => {
     const health = data.proxyHealth && typeof data.proxyHealth === 'object'
       ? data.proxyHealth
       : {};
-    const latencyMs = Math.max(0, Math.round(Number(details.latencyMs) || 0));
-    health[id] = {
+    health[String(proxy.id)] = {
       status,
-      latencyMs,
+      latencyMs: Math.max(0, Math.round(Number(details.latencyMs) || 0)),
       ip: details.ip ? String(details.ip) : null,
       message: details.message ? String(details.message).slice(0, 300) : '',
       checkedAt: Date.now()
     };
-
-    // История нужна для джиттера и мини-графика в панели.
-    const history = data.proxyHistory && typeof data.proxyHistory === 'object'
-      ? data.proxyHistory
-      : {};
-    if (status === 'online' && latencyMs > 0) {
-      const points = Array.isArray(history[id]) ? history[id].slice() : [];
-      points.push({ at: Date.now(), latency: latencyMs });
-      if (points.length > 60) points.splice(0, points.length - 60);
-      history[id] = points;
-    } else if (!Array.isArray(history[id])) {
-      history[id] = [];
-    }
-
-    chrome.storage.local.set({ proxyHealth: health, proxyHistory: history });
+    chrome.storage.local.set({ proxyHealth: health });
   });
 }
 

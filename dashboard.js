@@ -10,8 +10,7 @@ let data = {
   extensionEnabled: true,
   autoProxyEnabled: true,
   killSwitchEnabled: false,
-  proxyHealth: {},
-  proxyHistory: {}
+  proxyHealth: {}
 };
 
 let currentPage = 'overview';
@@ -36,7 +35,7 @@ const testResults = new Map();
 
 function loadData(callback) {
   chrome.storage.local.get(
-    ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'proxyHealth', 'proxyHistory'],
+    ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'proxyHealth'],
     (result) => {
       data.proxyList = (Array.isArray(result.proxyList) ? result.proxyList : []).filter(item => item && typeof item === 'object');
       data.directList = (Array.isArray(result.directList) ? result.directList : []).filter(item => item && typeof item === 'object');
@@ -47,9 +46,6 @@ function loadData(callback) {
       data.killSwitchEnabled = result.killSwitchEnabled === true;
       data.proxyHealth = result.proxyHealth && typeof result.proxyHealth === 'object'
         ? result.proxyHealth
-        : {};
-      data.proxyHistory = result.proxyHistory && typeof result.proxyHistory === 'object'
-        ? result.proxyHistory
         : {};
 
       renderAll();
@@ -324,47 +320,6 @@ function renderTestResult(result) {  if (!result) return '<span class="server-te
   return `<span class="server-test is-error">Ошибка<span class="server-test__detail">${escapeHtml(result.message || 'Прокси недоступен')}</span></span>`;
 }
 
-function proxyHistoryPoints(proxyId) {
-  const list = data.proxyHistory && data.proxyHistory[String(proxyId)];
-  if (!Array.isArray(list)) return [];
-  return list
-    .filter(point => point && Number.isFinite(Number(point.latency)))
-    .slice(-24);
-}
-
-function jitterFor(proxyId) {
-  const values = proxyHistoryPoints(proxyId).map(point => Number(point.latency));
-  if (values.length < 2) return null;
-  let sum = 0;
-  for (let i = 1; i < values.length; i += 1) sum += Math.abs(values[i] - values[i - 1]);
-  return Math.round(sum / (values.length - 1));
-}
-
-function sparklineSvg(proxyId) {
-  const values = proxyHistoryPoints(proxyId).map(point => Number(point.latency));
-  if (values.length < 2) return '';
-  const width = 64;
-  const height = 16;
-  const pad = 1.5;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = max - min || 1;
-  const points = values.map((value, index) => {
-    const x = pad + (index / (values.length - 1)) * (width - pad * 2);
-    const y = height - pad - ((value - min) / range) * (height - pad * 2);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(' ');
-  return `<svg class="server-sparkline" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-}
-
-function renderHistoryCell(proxyId) {
-  const spark = sparklineSvg(proxyId);
-  if (!spark) return '';
-  const jitter = jitterFor(proxyId);
-  const title = jitter == null ? 'История пинга' : `История пинга, джиттер ±${jitter} мс`;
-  return `<span class="server-spark" title="${title}">${spark}${jitter != null ? `<span class="server-jitter">±${jitter} мс</span>` : ''}</span>`;
-}
-
 function proxyHealthFor(proxyId) {
   return data.proxyHealth[String(proxyId)] || null;
 }
@@ -409,7 +364,7 @@ function renderServers() {
   if (!tbody) return;
 
   if (data.proxies.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="logs-empty">Нет серверов</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="logs-empty">Нет серверов. Добавьте первый — он станет основным.</td></tr>';
     return;
   }
 
@@ -417,11 +372,10 @@ function renderServers() {
   tbody.innerHTML = ordered.map((proxy, index) => {
     const id = String(proxy.id);
     const isActive = sameProxyId(proxy.id, data.activeProxyId);
-    const hostValid = !proxy.host || String(proxy.host).trim() === '' || isValidProxyHost(proxy.host);
-    const portValid = !proxy.port || isValidPort(proxy.port);
-    const socksWarning = isSocksProxyType(proxy.type) && (String(proxy.username || '').trim() || String(proxy.password || '').trim());
-    const type = normalizeProxyType(proxy.type) || 'SOCKS5';
-    const typeValue = type === 'PROXY' ? 'PROXY' : type;
+    const address = `${proxy.host || '—'}:${proxy.port || '—'}`;
+    const type = displayProxyType(proxy.type);
+    const group = String(proxy.group || '').trim();
+    const hasAuth = String(proxy.username || '').trim() !== '' || String(proxy.password || '').trim() !== '';
     const testResult = testResults.get(id) || proxyHealthTestResult(id);
     const roleControls = isActive ? '' : `<div class="role-controls">
       <button class="role-select" type="button" data-id="${escapeHtml(id)}" data-action="select" title="Сделать основным">Сделать основным</button>
@@ -431,38 +385,35 @@ function renderServers() {
 
     return `<tr data-proxy-id="${escapeHtml(id)}">
       <td>
-        <span class="server-status">
+        <div class="server-identity">
           ${proxyDot(id, isActive)}
-          <input type="text" class="proxy-item__field" value="${escapeHtml(proxy.name || '')}" data-id="${escapeHtml(id)}" data-field="name" placeholder="Название" aria-label="Название сервера" style="max-width:140px;">
-        </span>
+          <div class="server-identity__copy">
+            <div class="server-identity__name">${escapeHtml(proxy.name || address)}</div>
+            <div class="server-identity__meta">
+              ${group ? `<span class="server-group">${escapeHtml(group)}</span>` : ''}
+              ${hasAuth ? '<span class="server-auth">логин</span>' : ''}
+            </div>
+          </div>
+        </div>
+      </td>
+      <td class="server-address">
+        <span class="server-address__value">${escapeHtml(address)}</span>
+        <span class="server-address__type">${escapeHtml(type)}</span>
       </td>
       <td class="server-role-cell">
         <span class="role-pill ${isActive ? 'is-primary' : ''}">${isActive ? 'Основной' : 'Дополнительный'}</span>
         ${roleControls}
       </td>
-      <td><input type="text" class="proxy-item__field ${hostValid ? '' : 'invalid'}" value="${escapeHtml(proxy.host || '')}" data-id="${escapeHtml(id)}" data-field="host" placeholder="IP или hostname" aria-label="Хост прокси" aria-invalid="${hostValid ? 'false' : 'true'}"></td>
-      <td><input type="number" class="proxy-item__field ${portValid ? '' : 'invalid'}" value="${escapeHtml(proxy.port || '')}" data-id="${escapeHtml(id)}" data-field="port" placeholder="Порт" aria-label="Порт прокси" aria-invalid="${portValid ? 'false' : 'true'}" min="1" max="65535" style="max-width:82px;"></td>
-      <td>
-        <select class="proxy-item__field" data-id="${escapeHtml(id)}" data-field="type" aria-label="Тип прокси" style="min-width:96px;">
-          <option value="SOCKS5" ${typeValue === 'SOCKS5' ? 'selected' : ''}>SOCKS5</option>
-          <option value="SOCKS" ${typeValue === 'SOCKS' ? 'selected' : ''}>SOCKS4</option>
-          <option value="PROXY" ${typeValue === 'PROXY' ? 'selected' : ''}>HTTP</option>
-          <option value="HTTPS" ${typeValue === 'HTTPS' ? 'selected' : ''}>HTTPS</option>
-        </select>
-        <input type="text" class="proxy-item__field" value="${escapeHtml(proxy.group || '')}" data-id="${escapeHtml(id)}" data-field="group" placeholder="Группа" aria-label="Группа серверов" style="max-width:120px;margin-top:4px;">
-      </td>
-      <td>
-        <input type="text" class="proxy-item__field" value="${escapeHtml(proxy.username || '')}" data-id="${escapeHtml(id)}" data-field="username" placeholder="Логин" aria-label="Логин прокси" autocomplete="off" style="max-width:110px;margin-bottom:4px;">
-        <input type="password" class="proxy-item__field" value="${escapeHtml(proxy.password || '')}" data-id="${escapeHtml(id)}" data-field="password" placeholder="Пароль" aria-label="Пароль прокси" autocomplete="new-password" style="max-width:110px;">
-        ${socksWarning ? '<span class="inline-warning">Chrome не умеет авторизоваться на SOCKS — используйте IP-привязку или HTTP(S)</span>' : ''}
-      </td>
-      <td class="server-test-cell" data-test-id="${escapeHtml(id)}" aria-live="polite">${renderTestResult(testResult)}${renderHistoryCell(id)}</td>
+      <td class="server-test-cell" data-test-id="${escapeHtml(id)}" aria-live="polite">${renderTestResult(testResult)}</td>
       <td>
         <div class="server-actions">
-          <button class="server-btn" type="button" title="Проверить прокси" aria-label="Проверить ${escapeHtml(proxy.name || proxy.host || 'прокси')}" data-id="${escapeHtml(id)}" data-action="test">
+          <button class="server-btn" type="button" title="Изменить сервер" aria-label="Изменить ${escapeHtml(proxy.name || address)}" data-id="${escapeHtml(id)}" data-action="edit">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+          </button>
+          <button class="server-btn" type="button" title="Проверить прокси" aria-label="Проверить ${escapeHtml(proxy.name || address)}" data-id="${escapeHtml(id)}" data-action="test">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           </button>
-          <button class="server-btn is-danger" type="button" title="Удалить" aria-label="Удалить ${escapeHtml(proxy.name || proxy.host || 'прокси')}" data-id="${escapeHtml(id)}" data-action="delete">
+          <button class="server-btn is-danger" type="button" title="Удалить" aria-label="Удалить ${escapeHtml(proxy.name || address)}" data-id="${escapeHtml(id)}" data-action="delete">
             <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
           </button>
         </div>
@@ -558,57 +509,6 @@ function setupServerHandlers() {
   if (!tbody || tbody.dataset.handlersReady === '1') return;
   tbody.dataset.handlersReady = '1';
 
-  tbody.addEventListener('change', (event) => {
-    const target = event.target;
-    const field = target.dataset.field;
-    if (!field) return;
-    const id = parseProxyId(target.dataset.id);
-    const proxy = findProxyById(data.proxies, id);
-    if (!proxy) return;
-
-    let value = target.value;
-    if (field === 'port') {
-      value = String(value).trim() === '' ? '' : parseInt(value, 10);
-      if (value !== '' && !isValidPort(value)) {
-        target.classList.add('invalid');
-        target.setAttribute('aria-invalid', 'true');
-        showToast('Порт должен быть от 1 до 65535', 'error');
-        return;
-      }
-    }
-    if (field === 'host') {
-      value = String(value).trim();
-      if (value !== '' && !isValidProxyHost(value)) {
-        target.classList.add('invalid');
-        target.setAttribute('aria-invalid', 'true');
-        showToast('Укажите IP или корректный hostname', 'error');
-        return;
-      }
-    }
-
-    chrome.storage.local.get(['proxies'], (result) => {
-      const proxies = Array.isArray(result.proxies) ? result.proxies : [];
-      const updated = proxies.map(item => sameProxyId(item.id, id) ? { ...item, [field]: value } : item);
-      testResults.delete(String(id));
-      updateServerTestCell(id);
-      chrome.storage.local.set({ proxies: updated }, () => loadData());
-    });
-  });
-
-  tbody.addEventListener('input', (event) => {
-    const target = event.target;
-    const field = target.dataset.field;
-    if (field === 'host') {
-      const invalid = target.value.trim() !== '' && !isValidProxyHost(target.value);
-      target.classList.toggle('invalid', invalid);
-      target.setAttribute('aria-invalid', invalid ? 'true' : 'false');
-    } else if (field === 'port') {
-      const invalid = target.value !== '' && !isValidPort(target.value);
-      target.classList.toggle('invalid', invalid);
-      target.setAttribute('aria-invalid', invalid ? 'true' : 'false');
-    }
-  });
-
   tbody.addEventListener('click', (event) => {
     const button = event.target.closest('[data-action]');
     if (!button || !tbody.contains(button)) return;
@@ -633,27 +533,13 @@ function setupServerHandlers() {
       return;
     }
 
-    if (action === 'delete') {
-      const proxy = findProxyById(data.proxies, id);
-      if (!proxy) return;
-      if (!confirm(`Удалить прокси «${proxy.name || proxy.host || 'без имени'}»?`)) return;
-      if (data.proxies.length <= 1) {
-        showToast('Нельзя удалить последний прокси', 'error');
-        return;
-      }
+    if (action === 'edit') {
+      openServerDrawer(id);
+      return;
+    }
 
-      chrome.storage.local.get(['proxies', 'activeProxyId'], (result) => {
-        const proxies = (Array.isArray(result.proxies) ? result.proxies : []).filter(p => !sameProxyId(p.id, id));
-        const updates = { proxies };
-        if (sameProxyId(result.activeProxyId, id)) {
-          const next = proxies.filter(isProxyConfigured)[0] || proxies[0];
-          updates.activeProxyId = next ? next.id : null;
-          if (next) {
-            updates.proxies = [next, ...proxies.filter(p => !sameProxyId(p.id, next.id))];
-          }
-        }
-        chrome.storage.local.set(updates, () => loadData());
-      });
+    if (action === 'delete') {
+      deleteProxy(id);
       return;
     }
 
@@ -663,37 +549,186 @@ function setupServerHandlers() {
   });
 }
 
+function deleteProxy(id, ask = true) {
+  const proxy = findProxyById(data.proxies, id);
+  if (!proxy) return;
+  if (ask && !confirm(`Удалить прокси «${proxy.name || proxy.host || 'без имени'}»?`)) return;
+  if (data.proxies.length <= 1) {
+    showToast('Нельзя удалить последний прокси', 'error');
+    return;
+  }
+
+  chrome.storage.local.get(['proxies', 'activeProxyId'], (result) => {
+    const proxies = (Array.isArray(result.proxies) ? result.proxies : []).filter(p => !sameProxyId(p.id, id));
+    const updates = { proxies };
+    if (sameProxyId(result.activeProxyId, id)) {
+      const next = proxies.filter(isProxyConfigured)[0] || proxies[0];
+      updates.activeProxyId = next ? next.id : null;
+      if (next) {
+        updates.proxies = [next, ...proxies.filter(p => !sameProxyId(p.id, next.id))];
+      }
+    }
+    chrome.storage.local.set(updates, () => loadData());
+  });
+}
+
 $('serversTestAllBtn').addEventListener('click', () => {
   void runAllServerTests();
 });
 
-$('serversAddBtn').addEventListener('click', () => {
+$('serversAddBtn').addEventListener('click', () => openServerDrawer(null));
+
+// ============= РЕДАКТОР СЕРВЕРА =============
+
+function availableGroups() {
+  return [...new Set([
+    ...data.proxies.map(p => String(p.group || '').trim()),
+    ...data.proxyList.map(r => String(r.group || '').trim())
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+function updateServerAuthHint() {
+  const hint = $('serverAuthHint');
+  if (!hint) return;
+  const type = normalizeProxyType($('serverType').value);
+  const hasCreds = $('serverUser').value.trim() !== '' || $('serverPass').value !== '';
+  if (isSocksProxyType(type) && hasCreds) {
+    hint.hidden = false;
+    hint.textContent = 'Chrome не поддерживает логин и пароль для SOCKS4/5: используйте привязку по IP или HTTP(S)-прокси.';
+  } else {
+    hint.hidden = true;
+    hint.textContent = '';
+  }
+}
+
+function openServerDrawer(id) {
+  const proxy = id == null ? null : findProxyById(data.proxies, id);
+  const groupOptions = $('serverGroupOptions');
+  if (groupOptions) {
+    groupOptions.innerHTML = availableGroups()
+      .map(group => `<option value="${escapeHtml(group)}"></option>`)
+      .join('');
+  }
+
+  $('serverId').value = proxy ? String(proxy.id) : '';
+  $('serverName').value = proxy ? String(proxy.name || '') : `Прокси ${data.proxies.length + 1}`;
+  $('serverHost').value = proxy ? String(proxy.host || '') : '';
+  $('serverPort').value = proxy ? String(proxy.port || '') : '';
+  $('serverType').value = proxy ? (normalizeProxyType(proxy.type) || 'PROXY') : 'PROXY';
+  $('serverGroup').value = proxy ? String(proxy.group || '') : '';
+  $('serverUser').value = proxy ? String(proxy.username || '') : '';
+  $('serverPass').value = proxy ? String(proxy.password || '') : '';
+  $('serverDeleteBtn').hidden = !proxy;
+  $('serverDrawerTitle').textContent = proxy ? (proxy.name || `${proxy.host}:${proxy.port}`) : 'Новый сервер';
+  updateServerAuthHint();
+
+  $('serverDrawerBackdrop').hidden = false;
+  $('serverDrawer').hidden = false;
+  setTimeout(() => $('serverName').focus(), 0);
+}
+
+function closeServerDrawer() {
+  $('serverDrawerBackdrop').hidden = true;
+  $('serverDrawer').hidden = true;
+}
+
+function saveServerForm(event) {
+  event.preventDefault();
+  const id = $('serverId').value;
+  const host = $('serverHost').value.trim();
+  const port = parseInt($('serverPort').value, 10);
+  const type = normalizeProxyType($('serverType').value) || 'PROXY';
+  const group = $('serverGroup').value.trim();
+  const username = $('serverUser').value;
+  const password = $('serverPass').value;
+  const name = $('serverName').value.trim();
+
+  if (!isValidProxyHost(host)) {
+    $('serverHost').classList.add('invalid');
+    $('serverHost').focus();
+    showToast('Укажите IP или корректный hostname', 'error');
+    return;
+  }
+  if (!isValidPort(port)) {
+    $('serverPort').classList.add('invalid');
+    $('serverPort').focus();
+    showToast('Порт должен быть от 1 до 65535', 'error');
+    return;
+  }
+
   chrome.storage.local.get(['proxies', 'activeProxyId'], (result) => {
     const proxies = Array.isArray(result.proxies) ? result.proxies : [];
-    const id = crypto.randomUUID();
-    proxies.push({
-      id,
-      name: `Прокси ${proxies.length + 1}`,
-      host: '',
-      port: '',
-      type: 'SOCKS5',
-      enabled: true,
-      username: '',
-      password: ''
-    });
-    // Если основного сервера ещё нет, первый добавленный сразу становится
-    // основным: иначе браузер продолжает ходить через старую запись,
-    // а новая строка выглядит «настроенной», но не используется.
-    const hasActive = proxies.some(p => sameProxyId(p.id, result.activeProxyId));
-    const updates = { proxies };
-    if (!hasActive) updates.activeProxyId = id;
+    const current = id ? findProxyById(proxies, id) : null;
+    let updated;
+    let newId = null;
+
+    if (id && current) {
+      updated = proxies.map(proxy => sameProxyId(proxy.id, id)
+        ? { ...proxy, name, host, port, type, group, username, password }
+        : proxy);
+      testResults.delete(String(id));
+    } else {
+      newId = crypto.randomUUID();
+      updated = [...proxies, {
+        id: newId,
+        name: name || `Прокси ${proxies.length + 1}`,
+        host,
+        port,
+        type,
+        group,
+        enabled: true,
+        username,
+        password
+      }];
+    }
+
+    const updates = { proxies: updated };
+    const hasActive = proxies.some(proxy => sameProxyId(proxy.id, result.activeProxyId));
+    if (!hasActive && newId) updates.activeProxyId = newId;
+
     chrome.storage.local.set(updates, () => {
-      loadData(() => {
-        const input = document.querySelector(`#serversTableBody input[data-id="${CSS.escape(id)}"][data-field="host"]`);
-        if (input) input.focus();
-      });
+      closeServerDrawer();
+      loadData();
+      showToast(id ? 'Сервер сохранён' : 'Сервер добавлен', 'success');
     });
   });
+}
+
+$('serverForm').addEventListener('submit', saveServerForm);
+$('serverDrawerClose').addEventListener('click', closeServerDrawer);
+$('serverDrawerBackdrop').addEventListener('click', closeServerDrawer);
+$('serverDeleteBtn').addEventListener('click', () => {
+  const id = $('serverId').value;
+  const proxy = id ? findProxyById(data.proxies, id) : null;
+  if (!proxy) return;
+  if (!confirm(`Удалить прокси «${proxy.name || proxy.host || 'без имени'}»?`)) return;
+  closeServerDrawer();
+  deleteProxy(id, false);
+});
+$('serverType').addEventListener('change', updateServerAuthHint);
+$('serverHost').addEventListener('input', () => $('serverHost').classList.remove('invalid'));
+$('serverPort').addEventListener('input', () => $('serverPort').classList.remove('invalid'));
+$('serverUser').addEventListener('input', updateServerAuthHint);
+$('serverPass').addEventListener('input', updateServerAuthHint);
+document.addEventListener('keydown', (event) => {
+  if (!$('serverDrawer') || $('serverDrawer').hidden) return;
+  if (event.key === 'Escape') {
+    closeServerDrawer();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const focusable = [...$('serverDrawer').querySelectorAll('input, select, button, textarea, [href]')]
+    .filter(el => !el.disabled && el.offsetParent !== null);
+  if (focusable.length === 0) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 });
 
 // ============= ЛОГИ =============
@@ -1247,7 +1282,7 @@ const scheduleReload = debounce(() => {
 }, 250);
 
 chrome.storage.onChanged.addListener((changes) => {
-  const relevant = ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'proxyHealth', 'proxyHistory'];
+  const relevant = ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'proxyHealth'];
   if (relevant.some(key => changes[key])) scheduleReload();
 });
 

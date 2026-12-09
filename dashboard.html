@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Proxy Manager — Панель управления</title>
+<title>Proxy Manager: панель управления</title>
+<meta name="description" content="Маршрутизация трафика через прокси: серверы, правила, проверка и логи." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -71,7 +72,7 @@
           <button class="connection-switch on" id="dashToggle" type="button" role="switch" aria-checked="true" aria-label="Прокси включён"></button>
           <div class="connection-info">
             <div class="connection-status-text" id="dashStatus" aria-live="polite">Проверяем…</div>
-            <div class="connection-meta" id="dashMeta">—</div>
+            <div class="connection-meta" id="dashMeta">нет данных</div>
           </div>
         </div>
         <div class="connection-actions">
@@ -132,11 +133,8 @@
           <thead>
             <tr>
               <th scope="col">Сервер</th>
+              <th scope="col">Адрес</th>
               <th scope="col">Роль</th>
-              <th scope="col">Хост</th>
-              <th scope="col">Порт</th>
-              <th scope="col">Тип</th>
-              <th scope="col">Авторизация</th>
               <th scope="col">Проверка</th>
               <th scope="col"><span class="visually-hidden">Действия</span></th>
             </tr>
@@ -144,7 +142,7 @@
           <tbody id="serversTableBody"></tbody>
         </table>
       </div>
-      <p class="server-hint">Основной сервер используется для проверки IP. Дополнительные образуют резервную цепочку в указанном порядке. Группа связывает сервер с правилами «Через прокси».</p>
+      <p class="server-hint">Основной сервер используется для проверки IP. Дополнительные образуют резервную цепочку в указанном порядке. Группа помогает направить отдельные правила через выбранные серверы.</p>
     </div>
 
     <!-- ===== Activity ===== -->
@@ -178,7 +176,7 @@
     <!-- ===== Rules ===== -->
     <div id="page-rules" class="page-content" style="display:none;">
       <h1 class="page-title">Правила маршрутизации</h1>
-      <p class="page-subtitle">Укажите, какие сайты открывать через прокси, а какие — напрямую. Список «Напрямую» имеет приоритет.</p>
+      <p class="page-subtitle">Укажите, какие сайты открывать через прокси, а какие напрямую. Список «Напрямую» имеет приоритет.</p>
 
       <div class="rule-add-row">
         <div>
@@ -194,7 +192,7 @@
       <div class="rules-grid">
         <section class="rule-pane" aria-labelledby="proxyPaneTitle">
           <div class="rule-pane__header">
-            <span class="rule-pane__title" id="proxyPaneTitle">Через прокси</span>
+            <h2 class="rule-pane__title" id="proxyPaneTitle">Через прокси</h2>
             <span class="version-tag" id="proxyRuleCount"></span>
           </div>
           <div class="search-field">
@@ -206,7 +204,7 @@
 
         <section class="rule-pane" aria-labelledby="directPaneTitle">
           <div class="rule-pane__header">
-            <span class="rule-pane__title" id="directPaneTitle">Напрямую</span>
+            <h2 class="rule-pane__title" id="directPaneTitle">Напрямую</h2>
             <span class="version-tag" id="directRuleCount"></span>
           </div>
           <div class="search-field">
@@ -219,10 +217,10 @@
 
       <section class="route-tester" aria-labelledby="routeTesterTitle">
         <div class="route-tester__head">
-          <span class="rule-pane__title" id="routeTesterTitle">Проверить маршрут</span>
+          <h2 class="rule-pane__title" id="routeTesterTitle">Проверить маршрут</h2>
           <span class="version-tag">PAC</span>
         </div>
-        <p class="route-tester__hint">Введите адрес — покажем, пойдёт он через прокси или напрямую, какое правило сработало и какую цепочку вернул PAC. Группа у сервера и у правила задаёт отдельную цепочку.</p>
+        <p class="route-tester__hint">Введите адрес: покажем, пойдёт он через прокси или напрямую, какое правило сработало и какую цепочку вернул PAC. Группа у сервера и у правила задаёт отдельную цепочку.</p>
         <div class="route-tester__row">
           <input type="text" class="input-s" id="routeTestInput" placeholder="https://example.com/page" aria-label="URL для проверки маршрута" />
           <button class="btn btn-secondary" id="routeTestBtn" type="button">Проверить</button>
@@ -244,15 +242,15 @@
       <div class="settings-summary" aria-label="Текущее состояние">
         <div class="settings-summary__item">
           <span class="settings-summary__label">Прокси</span>
-          <span class="settings-summary__value" id="settingsProxyState">—</span>
+          <span class="settings-summary__value" id="settingsProxyState">…</span>
         </div>
         <div class="settings-summary__item">
           <span class="settings-summary__label">Сервер</span>
-          <span class="settings-summary__value" id="settingsServerState">—</span>
+          <span class="settings-summary__value" id="settingsServerState">…</span>
         </div>
         <div class="settings-summary__item">
           <span class="settings-summary__label">Режим</span>
-          <span class="settings-summary__value" id="settingsModeState">—</span>
+          <span class="settings-summary__value" id="settingsModeState">…</span>
         </div>
         <div class="settings-summary__item">
           <span class="settings-summary__label">Правила</span>
@@ -262,7 +260,6 @@
 
       <div class="settings-section">
         <header class="settings-section__head">
-          <span class="settings-section__num">01</span>
           <div class="settings-section__copy">
             <h2 class="settings-section__title">Основные</h2>
             <p class="settings-section__desc">Как расширение ведёт себя в фоне и при ошибках загрузки</p>
@@ -333,7 +330,6 @@
 
       <div class="settings-section">
         <header class="settings-section__head">
-          <span class="settings-section__num">02</span>
           <div class="settings-section__copy">
             <h2 class="settings-section__title">Безопасность</h2>
             <p class="settings-section__desc">Защита от утечек и блокировка трафика при сбое прокси</p>
@@ -360,7 +356,6 @@
 
       <div class="settings-section">
         <header class="settings-section__head">
-          <span class="settings-section__num">03</span>
           <div class="settings-section__copy">
             <h2 class="settings-section__title">Данные</h2>
             <p class="settings-section__desc">Экспорт, импорт и управление статистикой</p>
@@ -392,6 +387,66 @@
 
   </main>
 </div>
+
+<div class="drawer-backdrop" id="serverDrawerBackdrop" hidden></div>
+<aside class="drawer" id="serverDrawer" role="dialog" aria-modal="true" aria-labelledby="serverDrawerTitle" hidden>
+  <div class="drawer__head">
+    <div>
+      <h2 class="drawer__title" id="serverDrawerTitle">Настройки сервера</h2>
+    </div>
+    <button class="btn-icon" id="serverDrawerClose" type="button" aria-label="Закрыть">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <form class="drawer__form" id="serverForm">
+    <input type="hidden" id="serverId" />
+    <label class="form-field">
+      <span class="form-field__label">Название</span>
+      <input class="input-s" id="serverName" type="text" placeholder="Прокси NL" autocomplete="off" />
+    </label>
+    <div class="form-grid">
+      <label class="form-field">
+        <span class="form-field__label">Хост</span>
+        <input class="input-s" id="serverHost" type="text" placeholder="IP или hostname" autocomplete="off" />
+      </label>
+      <label class="form-field">
+        <span class="form-field__label">Порт</span>
+        <input class="input-s" id="serverPort" type="number" min="1" max="65535" placeholder="3128" inputmode="numeric" />
+      </label>
+    </div>
+    <div class="form-grid">
+      <label class="form-field">
+        <span class="form-field__label">Тип</span>
+        <select class="select-s" id="serverType">
+          <option value="PROXY">HTTP</option>
+          <option value="HTTPS">HTTPS</option>
+          <option value="SOCKS5">SOCKS5</option>
+          <option value="SOCKS">SOCKS4</option>
+        </select>
+      </label>
+      <label class="form-field">
+        <span class="form-field__label">Группа</span>
+        <input class="input-s" id="serverGroup" type="text" list="serverGroupOptions" placeholder="Без группы" autocomplete="off" />
+        <datalist id="serverGroupOptions"></datalist>
+      </label>
+    </div>
+    <div class="form-grid">
+      <label class="form-field">
+        <span class="form-field__label">Логин</span>
+        <input class="input-s" id="serverUser" type="text" placeholder="Необязательно" autocomplete="off" />
+      </label>
+      <label class="form-field">
+        <span class="form-field__label">Пароль</span>
+        <input class="input-s" id="serverPass" type="password" placeholder="Необязательно" autocomplete="new-password" />
+      </label>
+    </div>
+    <p class="form-hint" id="serverAuthHint" hidden></p>
+    <div class="drawer__actions">
+      <button class="btn btn-primary" type="submit">Сохранить</button>
+      <button class="btn btn-danger" id="serverDeleteBtn" type="button" hidden>Удалить</button>
+    </div>
+  </form>
+</aside>
 
 <script src="shared.js"></script>
 <script src="dashboard.js"></script>

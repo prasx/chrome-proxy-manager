@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Proxy Manager — Настройки</title>
+<title>Proxy Manager: настройки</title>
+<meta name="description" content="Настройки Proxy Manager: правила, безопасность, синхронизация и статистика." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -15,7 +16,7 @@
   <header class="settings-header">
     <div class="settings-header__brand">
       <a class="back-link" id="backLink">
-        <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
         Панель управления
       </a>
       <div class="settings-header__title">
@@ -36,7 +37,6 @@
     <!-- General -->
     <div class="settings-section" data-tab="general">
       <header class="settings-section__head">
-        <span class="settings-section__num">01</span>
         <div class="settings-section__copy">
           <h2 class="settings-section__title">Основные</h2>
           <p class="settings-section__desc">Поведение расширения при запуске и в фоне</p>
@@ -60,7 +60,7 @@
         <div class="field-row">
           <div class="field-info">
             <div class="field-label">Таймаут загрузки</div>
-            <div class="field-desc">Если страница не загрузилась за время — домены добавляются в прокси</div>
+            <div class="field-desc">Если страница не загрузилась за указанное время, домены добавляются в прокси</div>
           </div>
           <button class="toggle-switch" data-key="autoProxyTimeoutEnabled"></button>
         </div>
@@ -105,10 +105,9 @@
     <!-- Rules -->
     <div class="settings-section" data-tab="rules" style="display:none;">
       <header class="settings-section__head">
-        <span class="settings-section__num">02</span>
         <div class="settings-section__copy">
           <h2 class="settings-section__title">Правила маршрутизации</h2>
-          <p class="settings-section__desc">Укажите, какие сайты открывать через прокси, а какие — напрямую</p>
+          <p class="settings-section__desc">Укажите, какие сайты открывать через прокси, а какие напрямую</p>
         </div>
       </header>
       <div class="rules-dual">
@@ -152,7 +151,6 @@
     <!-- Security -->
     <div class="settings-section" data-tab="security" style="display:none;">
       <header class="settings-section__head">
-        <span class="settings-section__num">03</span>
         <div class="settings-section__copy">
           <h2 class="settings-section__title">Безопасность</h2>
           <p class="settings-section__desc">Защита данных и предотвращение утечек</p>
@@ -179,7 +177,6 @@
     <!-- About -->
     <div class="settings-section" data-tab="about" style="display:none;">
       <header class="settings-section__head">
-        <span class="settings-section__num">04</span>
         <div class="settings-section__copy">
           <h2 class="settings-section__title">О расширении</h2>
           <p class="settings-section__desc">Версия, ссылки и управление конфигурацией</p>
