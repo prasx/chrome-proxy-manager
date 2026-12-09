@@ -336,7 +336,7 @@ document.querySelectorAll('.header-mode').forEach(button => {
 // ============= ССЫЛКИ =============
 
 function openDashboard(hash) {
-  chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') + (hash || '') });
+  chrome.tabs.create({ url: chrome.runtime.getURL('src/pages/dashboard/dashboard.html') + (hash || '') });
 }
 
 $('dashboardBtn').addEventListener('click', () => openDashboard(''));

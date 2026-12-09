@@ -172,6 +172,31 @@ The settings page shows the current state and changes parameters without a reloa
 | `192.168.1.1` | that IP |
 | `example.com/api` | URLs containing `/api` on that domain |
 
+## Project structure
+
+```text
+manifest.json            Chrome manifest and entry point
+src/
+  background/            service worker; index.js loads feature modules
+    index.js             importScripts and load order
+    auth.js              proxy authentication
+    config.js            PAC generation and applying settings
+    health.js            health checks and auto-switching
+    requests.js          request routing, errors and timeouts
+    testing.js           proxy checks and diagnostics
+    ...
+  shared/                pure helpers: ids, validation, domains, rules, PAC, UI list
+  pages/                 popup, dashboard, settings, onboarding
+  ui/                    styles.css and i18n.js
+  assets/                logo, icons, self-hosted fonts
+_locales/                manifest localization (required at this path by Chrome)
+docs/                    screenshots
+tests/                   node:test
+scripts/                 check.mjs
+```
+
+There is no build step: Chrome loads `manifest.json`, the service worker loads modules through `importScripts`, and pages load shared modules with plain `<script>` tags in a fixed order.
+
 ## Installation
 
 Requires **Chrome 108 or newer**.
@@ -180,7 +205,7 @@ Requires **Chrome 108 or newer**.
 2. Open `chrome://extensions/`.
 3. Enable **Developer mode**.
 4. Click **Load unpacked** and select the extension folder.
-5. The setup wizard opens: add a proxy, test it and save.
+5. The setup wizard opens: choose a language, add a proxy, test it and save.
 
 ## Quick start
 

@@ -3,8 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const sharedSource = fs.readFileSync(new URL('../shared.js', import.meta.url), 'utf8');
-const backgroundSource = fs.readFileSync(new URL('../background.js', import.meta.url), 'utf8');
+const sharedFiles = ['ids', 'validation', 'utils', 'domains', 'rules', 'pac', 'badge', 'ui'];
+const backgroundFiles = [
+  'constants', 'state', 'utils', 'notifications', 'sync', 'config', 'logging', 'stats',
+  'badge', 'storage-queue', 'health', 'fallback', 'auth', 'proxy-events', 'webrtc',
+  'tabs', 'requests', 'testing', 'context-menu', 'related-domains', 'messaging', 'lifecycle'
+];
+const sharedSource = sharedFiles
+  .map(name => fs.readFileSync(new URL(`../src/shared/${name}.js`, import.meta.url), 'utf8'))
+  .join('\n');
+const backgroundSource = backgroundFiles
+  .map(name => fs.readFileSync(new URL(`../src/background/${name}.js`, import.meta.url), 'utf8'))
+  .join('\n');
 
 function makeEvent() {
   const listeners = [];

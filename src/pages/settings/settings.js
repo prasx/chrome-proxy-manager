@@ -159,7 +159,7 @@ document.getElementById('resetStatsBtn')?.addEventListener('click', () => {
 
 document.getElementById('backLink')?.addEventListener('click', (e) => {
   e.preventDefault();
-  chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') });
+  chrome.tabs.create({ url: chrome.runtime.getURL('src/pages/dashboard/dashboard.html') });
 });
 
 // ============= ИНИЦИАЛИЗАЦИЯ =============

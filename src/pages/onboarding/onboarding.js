@@ -178,12 +178,12 @@ document.getElementById('onboardTestBtn').addEventListener('click', testProxy);
 
 document.getElementById('finishBtn').addEventListener('click', () => {
   chrome.storage.local.set({ onboardingComplete: true }, () => {
-    window.location.href = chrome.runtime.getURL('dashboard.html');
+    window.location.href = chrome.runtime.getURL('src/pages/dashboard/dashboard.html');
   });
 });
 
 document.getElementById('skipOnboarding').addEventListener('click', () => {
   chrome.storage.local.set({ onboardingComplete: true }, () => {
-    window.location.href = chrome.runtime.getURL('dashboard.html');
+    window.location.href = chrome.runtime.getURL('src/pages/dashboard/dashboard.html');
   });
 });

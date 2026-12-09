@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source = fs.readFileSync(new URL('../shared.js', import.meta.url), 'utf8');
+const sharedFiles = ['ids', 'validation', 'utils', 'domains', 'rules', 'pac', 'badge', 'ui'];
+const source = sharedFiles
+  .map(name => fs.readFileSync(new URL(`../src/shared/${name}.js`, import.meta.url), 'utf8'))
+  .join('\n');
 const sandbox = {
   URL,
   console,
