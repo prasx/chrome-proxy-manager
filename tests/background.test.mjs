@@ -508,3 +508,16 @@ test('system notifications respect the settings toggle', () => {
   vm.runInContext('notifyUser("Тест", "Сообщение");', sandbox);
   assert.equal(notificationCreateCount, count + 1);
 });
+
+test('identical PAC is not re-applied through chrome.proxy.settings.set', async () => {
+  await sendMessage({ action: 'getProxyStatus' });
+  await delay(50);
+  const before = appliedProxyValues.length;
+
+  // Сбрасываем подпись, чтобы проверка дошла до сверки фактического значения.
+  vm.runInContext('lastAppliedSignature = "";', sandbox);
+  vm.runInContext('applyProxyConfigNow();', sandbox);
+  await delay(100);
+
+  assert.equal(appliedProxyValues.length, before, 'тот же PAC не должен устанавливаться повторно');
+});

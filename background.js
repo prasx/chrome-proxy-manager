@@ -149,6 +149,11 @@ function proxyLabel(proxy) {
   return proxy.name || `${proxy.host}:${proxy.port}`;
 }
 
+function hasProxyCredentials(proxy) {
+  if (!proxy) return false;
+  return String(proxy.username || '').trim() !== '' || String(proxy.password || '').trim() !== '';
+}
+
 function publicProxy(proxy) {
   if (!proxy) return null;
   return {
@@ -190,6 +195,23 @@ function configSignature(config) {
     proxy: (config.proxyList || []).map(s => [norm(s.value), s.enabled !== false]),
     direct: (config.directList || []).map(s => [norm(s.value), s.enabled !== false])
   });
+}
+
+/**
+ * Совпадает ли уже применённая конфигурация с желаемой.
+ * Нужно, чтобы не вызывать chrome.proxy.settings.set впустую:
+ * каждая лишняя установка сбрасывает пул соединений Chrome и оставляет
+ * в логах прокси пачки transaction-end-before-headers.
+ */
+function isSameProxyValue(current, desired) {
+  if (!current || !desired || current.mode !== desired.mode) return false;
+  if (desired.mode === 'direct') return true;
+  if (desired.mode === 'pac_script') {
+    const applied = current.pacScript && current.pacScript.data;
+    const wanted = desired.pacScript && desired.pacScript.data;
+    return typeof applied === 'string' && applied === wanted;
+  }
+  return false;
 }
 
 function notifyConfigReady() {
@@ -309,33 +331,56 @@ function applyProxyConfigNow() {
     value = { mode: 'pac_script', pacScript: { data: pac } };
   }
 
-  chrome.proxy.settings.set({ value, scope: 'regular' }, () => {
-    const error = chrome.runtime.lastError && chrome.runtime.lastError.message;
-    applyInFlight = false;
+  const applyValue = () => {
+    chrome.proxy.settings.set({ value, scope: 'regular' }, () => {
+      const error = chrome.runtime.lastError && chrome.runtime.lastError.message;
+      applyInFlight = false;
 
-    if (error) {
-      logRoute('ERROR', 'Proxy config failed', error);
-      lastAppliedSignature = '';
-      setIssue('config', `Не удалось применить настройки прокси: ${error}`);
-      if (Date.now() - lastConfigErrorNotifyAt > 60000) {
-        lastConfigErrorNotifyAt = Date.now();
-        notifyUser('Proxy Manager', 'Не удалось применить настройки прокси. Откройте панель управления и проверьте конфигурацию.');
+      if (error) {
+        logRoute('ERROR', 'Proxy config failed', error);
+        lastAppliedSignature = '';
+        setIssue('config', `Не удалось применить настройки прокси: ${error}`);
+        if (Date.now() - lastConfigErrorNotifyAt > 60000) {
+          lastConfigErrorNotifyAt = Date.now();
+          notifyUser('Proxy Manager', 'Не удалось применить настройки прокси. Откройте панель управления и проверьте конфигурацию.');
+        }
+      } else {
+        lastAppliedSignature = signature;
+        const activeProxy = findProxyById(config.proxies, config.activeProxyId);
+        const configured = config.proxies.filter(isProxyConfigured).length;
+        logRoute('CONFIG', 'Applied',
+          `${config.extensionEnabled ? 'PAC' : 'DIRECT'} | прокси: ${configured} | правил: ${config.proxyList.length}+${config.directList.length}${activeProxy ? ` | активный: ${proxyLabel(activeProxy)}` : ''}`);
       }
-    } else {
-      lastAppliedSignature = signature;
-      const activeProxy = findProxyById(config.proxies, config.activeProxyId);
-      const configured = config.proxies.filter(isProxyConfigured).length;
-      logRoute('CONFIG', 'Applied',
-        `${config.extensionEnabled ? 'PAC' : 'DIRECT'} | прокси: ${configured} | правил: ${config.proxyList.length}+${config.directList.length}${activeProxy ? ` | активный: ${proxyLabel(activeProxy)}` : ''}`);
-    }
 
-    notifyConfigReady();
-    if (applyPending) {
-      applyPending = false;
-      applyProxyConfigNow();
-    } else {
-      flushApplyIdleWaiters();
+      notifyConfigReady();
+      if (applyPending) {
+        applyPending = false;
+        applyProxyConfigNow();
+      } else {
+        flushApplyIdleWaiters();
+      }
+    });
+  };
+
+  // Не переустанавливаем ту же конфигурацию: лишний set() сбрасывает
+  // соединения Chrome и оставляет в логе прокси пачки
+  // transaction-end-before-headers. Сверяемся с фактическим значением,
+  // а не только с подписью конфигурации.
+  chrome.proxy.settings.get({ incognito: false }, (current) => {
+    const readError = chrome.runtime.lastError && chrome.runtime.lastError.message;
+    if (!readError && isSameProxyValue(current && current.value, value)) {
+      applyInFlight = false;
+      lastAppliedSignature = signature;
+      notifyConfigReady();
+      if (applyPending) {
+        applyPending = false;
+        applyProxyConfigNow();
+      } else {
+        flushApplyIdleWaiters();
+      }
+      return;
     }
+    applyValue();
   });
 }
 
@@ -1225,10 +1270,13 @@ async function fetchExternalIp(options = {}) {
  * Используется для фоновой проверки резервных серверов.
  */
 async function fetchFastPing(options = {}) {
-  const endpoints = [
+  const allEndpoints = [
     'https://www.gstatic.com/generate_204',
     'https://cp.cloudflare.com/generate_204'
   ];
+  // Для диагностики типа достаточно одного адреса: каждый лишний запрос —
+  // ещё одно соединение к прокси с чужим протоколом.
+  const endpoints = options.firstOnly ? allEndpoints.slice(0, 1) : allEndpoints;
   const timeoutMs = Math.max(600, Math.min(6000, Number(options.timeoutMs) || 3000));
   const started = Date.now();
 
@@ -1258,7 +1306,7 @@ async function probeThroughProxy(proxy, options = {}) {
   // закрыв соединение с прокси до заголовков.
   await wait(300);
   return opts.fast
-    ? fetchFastPing({ timeoutMs: opts.timeoutMs })
+    ? fetchFastPing({ timeoutMs: opts.timeoutMs, firstOnly: opts.firstOnly === true })
     : fetchExternalIp({ timeoutMs: opts.timeoutMs });
 }
 
@@ -1362,17 +1410,22 @@ async function diagnoseProxyProblem(proxy, options = {}) {
   const timeoutMs = Math.min(2500, Number(options.timeoutMs) || 2500);
 
   try {
-    const ping = await probeThroughProxy(proxy, { fast: true, timeoutMs });
+    const ping = await probeThroughProxy(proxy, { fast: true, timeoutMs, firstOnly: true });
     return { kind: 'tunnel-ok', latencyMs: ping.latencyMs };
   } catch (_) { /* проверяем альтернативный тип */ }
 
   const candidates = alternateProxyTypes(proxy.type);
   if (candidates.length === 0) return null;
 
+  // Эти запросы намеренно идут «чужим» протоколом в тот же порт:
+  // в логе Squid они выглядят как invalid-request. Так проверяется тип.
+  logRoute('CONFIG', 'Type check',
+    `${proxyLabel(proxy)} — пробуем ${candidates.map(displayProxyType).join(', ')}`);
+
   for (const type of candidates) {
     try {
       const candidate = { ...proxy, type };
-      const ping = await probeThroughProxy(candidate, { fast: true, timeoutMs });
+      const ping = await probeThroughProxy(candidate, { fast: true, timeoutMs, firstOnly: true });
       return {
         kind: 'type-mismatch',
         workingType: type,
@@ -1671,6 +1724,18 @@ async function checkActiveProxyHealth() {
     // Активный доступен — держим его. Переключаемся только на заметно более
     // быстрый сервер, иначе не трогаем (защита от «качания» из-за шума пинга).
     await switchToFasterProxy(activeProxy, result.latencyMs);
+    return;
+  }
+
+  // У прокси с авторизацией служебный fetch из service worker может не
+  // получить 407 (известное ограничение Chromium). Таймаут в этом случае
+  // не доказывает, что прокси мёртв: не переключаемся и не создаём шум.
+  if (hasProxyCredentials(activeProxy) && /таймаут/i.test(result.message || '')) {
+    if (Date.now() - lastHealthIssueAt > 5 * 60 * 1000) {
+      lastHealthIssueAt = Date.now();
+      logRoute('CONFIG', 'Health',
+        `${proxyLabel(activeProxy)} — таймаут служебной проверки у прокси с авторизацией, переключение пропущено`);
+    }
     return;
   }
 
