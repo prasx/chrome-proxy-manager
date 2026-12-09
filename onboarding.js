@@ -6,6 +6,26 @@ let current = 0;
 let testing = false;
 let editingProxyId = null;
 
+// ============= ВЫБОР ЯЗЫКА ПРИ ПЕРВОМ ЗАПУСКЕ =============
+
+const languageGate = document.getElementById('languageGate');
+const onboardingCard = document.getElementById('onboardingCard');
+
+document.querySelectorAll('.language-option').forEach(button => {
+  button.addEventListener('click', () => {
+    const language = button.dataset.language === 'en' ? 'en' : 'ru';
+    chrome.storage.local.set({ uiLanguage: language }, () => {
+      window.location.reload();
+    });
+  });
+});
+
+chrome.storage.local.get(['uiLanguage'], (data) => {
+  const chosen = data && (data.uiLanguage === 'ru' || data.uiLanguage === 'en');
+  if (languageGate) languageGate.hidden = chosen;
+  if (onboardingCard) onboardingCard.hidden = !chosen;
+});
+
 function goTo(index) {
   slides.forEach((slide, i) => slide.classList.toggle('active', i === index));
   dots.forEach((dot, i) => {

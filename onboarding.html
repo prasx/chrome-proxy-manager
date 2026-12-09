@@ -20,7 +20,26 @@ body {
 </head>
 <body>
 
-<div class="onboarding">
+<div class="language-gate" id="languageGate">
+  <div class="language-gate__head">
+    <img class="language-gate__logo" src="logo.png" alt="" width="40" height="40" />
+    <h1 class="language-gate__title" lang="ru">Выберите язык</h1>
+    <p class="language-gate__subtitle" lang="en">Choose your language</p>
+  </div>
+  <div class="language-gate__options" role="group" aria-label="Язык интерфейса / Interface language">
+    <button class="language-option" type="button" data-language="ru" lang="ru">
+      <span class="language-option__name">Русский</span>
+      <span class="language-option__hint">Интерфейс на русском</span>
+    </button>
+    <button class="language-option" type="button" data-language="en" lang="en">
+      <span class="language-option__name">English</span>
+      <span class="language-option__hint">English interface</span>
+    </button>
+  </div>
+  <p class="language-gate__note">Язык можно изменить позже в настройках.<br /><span lang="en">You can change it later in settings.</span></p>
+</div>
+
+<div class="onboarding" id="onboardingCard" hidden>
   <div class="steps-bar" aria-hidden="true">
     <div class="step-dot active" data-step="0"></div>
     <div class="step-dot" data-step="1"></div>
