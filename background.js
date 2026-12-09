@@ -246,15 +246,20 @@ function loadNotificationPreference() {
 
 /** Показывает системное уведомление, если пользователь их не отключил. */
 function notifyUser(title, message) {
-  if (!notificationsEnabled || !chrome.notifications) return;
-  try {
-    chrome.notifications.create({
-      type: 'basic',
-      iconUrl: 'logo.png',
-      title,
-      message
-    }, () => { void chrome.runtime.lastError; });
-  } catch (_) { /* уведомления недоступны */ }
+  if (!chrome.notifications || !notificationsEnabled) return;
+  // Перечитываем настройку перед показом: service worker мог проснуться
+  // после того, как пользователь уже выключил уведомления.
+  chrome.storage.local.get(['notificationsEnabled'], (data) => {
+    if (data.notificationsEnabled === false) return;
+    try {
+      chrome.notifications.create({
+        type: 'basic',
+        iconUrl: 'logo.png',
+        title,
+        message
+      }, () => { void chrome.runtime.lastError; });
+    } catch (_) { /* уведомления недоступны */ }
+  });
 }
 
 // ===================== КОНФИГУРАЦИЯ =====================
@@ -2097,6 +2102,12 @@ chrome.storage.onChanged.addListener((changes) => {
 
   if (changes.notificationsEnabled) {
     notificationsEnabled = changes.notificationsEnabled.newValue !== false;
+    // При выключении убираем уже показанные уведомления из центра Windows.
+    if (!notificationsEnabled && chrome.notifications && chrome.notifications.getAll) {
+      chrome.notifications.getAll((all) => {
+        Object.keys(all || {}).forEach(id => chrome.notifications.clear(id));
+      });
+    }
   }
 
   const relevant = ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled'];

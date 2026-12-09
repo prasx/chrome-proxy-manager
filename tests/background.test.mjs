@@ -498,14 +498,20 @@ test('net error hints explain transport failures, not auth', () => {
   assert.match(timeout, /Таймаут/);
 });
 
-test('system notifications respect the settings toggle', () => {
-  vm.runInContext('notificationsEnabled = false;', sandbox);
+test('system notifications respect the settings toggle', async () => {
   const count = notificationCreateCount;
-  vm.runInContext('notifyUser("Тест", "Сообщение");', sandbox);
-  assert.equal(notificationCreateCount, count, 'при выключенных уведомлениях create не вызывается');
 
+  // Кэш service worker говорит «включено», но в storage уже «выключено»:
+  // так бывает, если тумблер выключили, пока SW спал.
+  store.notificationsEnabled = false;
   vm.runInContext('notificationsEnabled = true;', sandbox);
   vm.runInContext('notifyUser("Тест", "Сообщение");', sandbox);
+  await delay(20);
+  assert.equal(notificationCreateCount, count, 'при выключенных уведомлениях create не вызывается');
+
+  store.notificationsEnabled = true;
+  vm.runInContext('notifyUser("Тест", "Сообщение");', sandbox);
+  await delay(20);
   assert.equal(notificationCreateCount, count + 1);
 });
 
