@@ -815,7 +815,8 @@ let settingsData = {
   autoProxyTimeout: 5,
   autoAddRelated: false,
   webrtcProtectionEnabled: false,
-  killSwitchEnabled: false
+  killSwitchEnabled: false,
+  notificationsEnabled: true
 };
 
 function updateKillSwitchWarning() {
@@ -872,7 +873,8 @@ function saveSettingsData() {
     autoProxyTimeout: timeout,
     autoAddRelated: settingsData.autoAddRelated,
     webrtcProtectionEnabled: settingsData.webrtcProtectionEnabled,
-    killSwitchEnabled: settingsData.killSwitchEnabled
+    killSwitchEnabled: settingsData.killSwitchEnabled,
+    notificationsEnabled: settingsData.notificationsEnabled
   });
 
   chrome.runtime.sendMessage({ action: 'setWebrtcPolicy', enabled: settingsData.webrtcProtectionEnabled }, () => {
@@ -892,7 +894,7 @@ function saveSettingsData() {
 function initSettingsPage() {
   chrome.storage.local.get(
     ['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout',
-      'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled'],
+      'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled'],
     (result) => {
       settingsData.extensionEnabled = result.extensionEnabled !== false;
       settingsData.autoProxyEnabled = result.autoProxyEnabled !== false;
@@ -901,6 +903,7 @@ function initSettingsPage() {
       settingsData.autoAddRelated = result.autoAddRelated === true;
       settingsData.webrtcProtectionEnabled = result.webrtcProtectionEnabled === true;
       settingsData.killSwitchEnabled = result.killSwitchEnabled === true;
+      settingsData.notificationsEnabled = result.notificationsEnabled !== false;
 
       document.querySelectorAll('#page-settings .toggle-switch[data-key]').forEach(sw => {
         const key = sw.dataset.key;
@@ -940,7 +943,7 @@ $('dashExportBtn').addEventListener('click', () => {
     'proxyList', 'directList', 'proxies', 'activeProxyId',
     'extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled',
     'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled',
-    'killSwitchEnabled'
+    'killSwitchEnabled', 'notificationsEnabled'
   ], (result) => {
     const config = {
       version: '1.2',
@@ -955,7 +958,8 @@ $('dashExportBtn').addEventListener('click', () => {
       autoProxyTimeout: result.autoProxyTimeout || 5,
       autoAddRelated: result.autoAddRelated === true,
       webrtcProtectionEnabled: result.webrtcProtectionEnabled === true,
-      killSwitchEnabled: result.killSwitchEnabled === true
+      killSwitchEnabled: result.killSwitchEnabled === true,
+      notificationsEnabled: result.notificationsEnabled !== false
     };
     const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -988,7 +992,8 @@ $('dashImportBtn').addEventListener('click', () => {
         });
         const scalarKeys = [
           'extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled',
-          'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled'
+          'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled',
+          'notificationsEnabled'
         ];
         scalarKeys.forEach(key => {
           if (config[key] !== undefined) updates[key] = config[key];

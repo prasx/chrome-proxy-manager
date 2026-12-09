@@ -3,14 +3,14 @@
 let settings = {
   extensionEnabled: true, autoProxyEnabled: true,
   autoProxyTimeoutEnabled: false, autoProxyTimeout: 5, autoAddRelated: false,
-  webrtcProtectionEnabled: false, killSwitchEnabled: false,
+  webrtcProtectionEnabled: false, killSwitchEnabled: false, notificationsEnabled: true,
   proxyList: [], directList: []
 };
 
 // ============= ЗАГРУЗКА =============
 
 function loadSettings(cb) {
-  chrome.storage.local.get(['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'proxyList', 'directList'], (d) => {
+  chrome.storage.local.get(['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'proxyList', 'directList'], (d) => {
     settings.extensionEnabled = d.extensionEnabled !== false;
     settings.autoProxyEnabled = d.autoProxyEnabled !== false;
     settings.autoProxyTimeoutEnabled = d.autoProxyTimeoutEnabled === true;
@@ -18,6 +18,7 @@ function loadSettings(cb) {
     settings.autoAddRelated = d.autoAddRelated === true;
     settings.webrtcProtectionEnabled = d.webrtcProtectionEnabled === true;
     settings.killSwitchEnabled = d.killSwitchEnabled === true;
+    settings.notificationsEnabled = d.notificationsEnabled !== false;
     settings.proxyList = d.proxyList || [];
     settings.directList = d.directList || [];
     renderAll();
@@ -54,7 +55,8 @@ function saveSettings() {
     autoProxyTimeout: timeout,
     autoAddRelated: settings.autoAddRelated,
     webrtcProtectionEnabled: settings.webrtcProtectionEnabled,
-    killSwitchEnabled: settings.killSwitchEnabled
+    killSwitchEnabled: settings.killSwitchEnabled,
+    notificationsEnabled: settings.notificationsEnabled
   });
   chrome.runtime.sendMessage({ action: 'setWebrtcPolicy', enabled: settings.webrtcProtectionEnabled }, () => {
     void chrome.runtime.lastError;

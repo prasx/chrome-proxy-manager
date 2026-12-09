@@ -58,7 +58,10 @@ const PROXY_ERRORS = [
 
 const ALL_RETRYABLE_ERRORS = RETRYABLE_ERRORS.concat(PROXY_ERRORS);
 
-const BADGE_COLORS = { P: '#17a34a', D: '#d97706', A: '#2f6feb', '!': '#dc2626' };
+const BADGE_COLORS = { P: '#17a34a', D: '#d97706', A: '#2f6feb' };
+const DOT_COLORS = { error: '#dc2626', info: '#f59e0b' };
+const DEFAULT_ICON_PATHS = { 16: 'logo.png', 48: 'logo.png', 128: 'logo.png' };
+const INFO_DOT_TTL = 15000;
 
 // ===================== СОСТОЯНИЕ =====================
 
@@ -210,6 +213,28 @@ function whenApplyIdle(cb) {
   applyIdleWaiters.push(cb);
 }
 
+/** Системные уведомления Chrome (настройка «Уведомления Chrome»). */
+let notificationsEnabled = true;
+
+function loadNotificationPreference() {
+  chrome.storage.local.get(['notificationsEnabled'], (data) => {
+    notificationsEnabled = data.notificationsEnabled !== false;
+  });
+}
+
+/** Показывает системное уведомление, если пользователь их не отключил. */
+function notifyUser(title, message) {
+  if (!notificationsEnabled || !chrome.notifications) return;
+  try {
+    chrome.notifications.create({
+      type: 'basic',
+      iconUrl: 'logo.png',
+      title,
+      message
+    }, () => { void chrome.runtime.lastError; });
+  } catch (_) { /* уведомления недоступны */ }
+}
+
 // ===================== КОНФИГУРАЦИЯ =====================
 
 let configLoadSequence = 0;
@@ -294,12 +319,7 @@ function applyProxyConfigNow() {
       setIssue('config', `Не удалось применить настройки прокси: ${error}`);
       if (Date.now() - lastConfigErrorNotifyAt > 60000) {
         lastConfigErrorNotifyAt = Date.now();
-        chrome.notifications.create({
-          type: 'basic',
-          iconUrl: 'logo.png',
-          title: 'Proxy Manager',
-          message: 'Не удалось применить настройки прокси. Откройте панель управления и проверьте конфигурацию.'
-        });
+        notifyUser('Proxy Manager', 'Не удалось применить настройки прокси. Откройте панель управления и проверьте конфигурацию.');
       }
     } else {
       lastAppliedSignature = signature;
@@ -454,17 +474,106 @@ function updateStats(routeType, domain) {
   saveStatsSoon();
 }
 
-// ===================== БЕЙДЖ =====================
+// ===================== ЗНАЧОК И БЕЙДЖ =====================
 
-function showBadge(text, bgColor) {
+function showBadge(text) {
   chrome.action.setBadgeText({ text });
-  chrome.action.setBadgeBackgroundColor({ color: bgColor || BADGE_COLORS[text] || '#111111' });
-  if (text !== '!') chrome.action.setTitle({ title: 'Proxy Manager' });
+  chrome.action.setBadgeBackgroundColor({ color: BADGE_COLORS[text] || '#111111' });
+  chrome.action.setTitle({ title: 'Proxy Manager' });
+}
+
+let iconDotState = '';
+let iconDotToken = 0;
+let iconDotTimer = null;
+let baseIconBitmap = null;
+
+async function getBaseIconBitmap() {
+  if (baseIconBitmap) return baseIconBitmap;
+  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
+    throw new Error('Canvas недоступен');
+  }
+  const response = await fetch(chrome.runtime.getURL('logo.png'));
+  if (!response.ok) throw new Error('logo.png');
+  baseIconBitmap = await createImageBitmap(await response.blob());
+  return baseIconBitmap;
+}
+
+/** Запасной вариант, если в service worker нет Canvas. */
+function renderIconDotFallback(state) {
+  chrome.action.setBadgeText({ text: state === 'error' ? '!' : 'A' });
+  chrome.action.setBadgeBackgroundColor({ color: DOT_COLORS[state] || '#111111' });
 }
 
 /**
- * Запоминает причину красного «!» рядом с иконкой и делает её
- * видимой в попапе, подсказке иконки и логах.
+ * Рисует маленькую точку в правом верхнем углу иконки:
+ * красную для ошибки, жёлтую для информации (например, смены сервера).
+ */
+async function renderIconDot(state) {
+  const token = ++iconDotToken;
+  if (typeof chrome.action.setIcon !== 'function') return;
+  if (!state) {
+    chrome.action.setIcon({ path: DEFAULT_ICON_PATHS });
+    return;
+  }
+  try {
+    const bitmap = await getBaseIconBitmap();
+    if (token !== iconDotToken) return;
+    const imageData = {};
+    for (const size of [16, 32]) {
+      const canvas = new OffscreenCanvas(size, size);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0, size, size);
+      const border = Math.max(1, size * 0.06);
+      const radius = Math.max(2.5, size * 0.17);
+      const pad = Math.max(0.5, size * 0.04);
+      const cx = size - radius - border - pad;
+      const cy = radius + border + pad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + border, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fillStyle = DOT_COLORS[state] || '#dc2626';
+      ctx.fill();
+      imageData[size] = ctx.getImageData(0, 0, size, size);
+    }
+    if (token !== iconDotToken) return;
+    chrome.action.setIcon({ imageData }, () => {
+      if (chrome.runtime && chrome.runtime.lastError) renderIconDotFallback(state);
+    });
+  } catch (_) {
+    renderIconDotFallback(state);
+  }
+}
+
+function setIconDot(state, ttlMs) {
+  if (iconDotTimer) { clearTimeout(iconDotTimer); iconDotTimer = null; }
+  iconDotState = state;
+  void renderIconDot(state);
+  if (state === 'info' && ttlMs) {
+    iconDotTimer = setTimeout(() => {
+      iconDotTimer = null;
+      if (iconDotState === 'info') {
+        iconDotState = '';
+        void renderIconDot('');
+      }
+    }, ttlMs);
+    if (iconDotTimer && typeof iconDotTimer.unref === 'function') iconDotTimer.unref();
+  }
+}
+
+function clearIconDot() {
+  if (iconDotTimer) { clearTimeout(iconDotTimer); iconDotTimer = null; }
+  if (!iconDotState) return;
+  iconDotState = '';
+  void renderIconDot('');
+}
+
+/**
+ * Запоминает причину ошибки или события рядом с иконкой и делает её
+ * видимой в попапе, подсказке иконки и логах. Ошибка — красная точка,
+ * смена сервера (fallback) — жёлтая.
  */
 function setIssue(kind, message, proxyId, detail) {
   const text = String(message || 'Ошибка прокси').slice(0, 300);
@@ -482,7 +591,8 @@ function setIssue(kind, message, proxyId, detail) {
     proxyId: proxyId ? String(proxyId) : null
   };
   chrome.storage.local.set({ lastIssue });
-  showBadge('!');
+  const isInfo = kind === 'fallback';
+  setIconDot(isInfo ? 'info' : 'error', isInfo ? INFO_DOT_TTL : 0);
   chrome.action.setTitle({ title: `Proxy Manager: ${text.slice(0, 120)}` });
 }
 
@@ -561,12 +671,7 @@ function notifyAutoProxy(domains, detail) {
   if (now - lastAutoNotifyAt < AUTO_NOTIFY_COOLDOWN) return;
   lastAutoNotifyAt = now;
   const list = domains.slice(0, 3).join(', ') + (domains.length > 3 ? ` и ещё ${domains.length - 3}` : '');
-  chrome.notifications.create({
-    type: 'basic',
-    iconUrl: 'logo.png',
-    title: 'Авто-прокси',
-    message: `${list} — добавлено в список прокси${detail ? ` (${detail})` : ''}`
-  });
+  notifyUser('Авто-прокси', `${list} — добавлено в список прокси${detail ? ` (${detail})` : ''}`);
 }
 
 // ===================== FALLBACK =====================
@@ -1470,12 +1575,7 @@ async function switchToBestProxy(currentId) {
 
     if (Date.now() - lastFallbackNotifyAt > 5 * 60 * 1000) {
       lastFallbackNotifyAt = Date.now();
-      chrome.notifications.create({
-        type: 'basic',
-        iconUrl: 'logo.png',
-        title: 'Переключение прокси',
-        message: `Активный прокси: ${proxyLabel(best.proxy)}`
-      });
+      notifyUser('Переключение прокси', `Активный прокси: ${proxyLabel(best.proxy)}`);
     }
     return true;
   } finally {
@@ -1546,12 +1646,7 @@ async function switchToFasterProxyCore(activeProxy, activeLatencyMs) {
     `Найден более быстрый прокси. Активный: ${proxyLabel(best.proxy)}`);
   if (Date.now() - lastFallbackNotifyAt > 5 * 60 * 1000) {
     lastFallbackNotifyAt = Date.now();
-    chrome.notifications.create({
-      type: 'basic',
-      iconUrl: 'logo.png',
-      title: 'Переключение прокси',
-      message: `Активный прокси: ${proxyLabel(best.proxy)}`
-    });
+    notifyUser('Переключение прокси', `Активный прокси: ${proxyLabel(best.proxy)}`);
   }
   return true;
 }
@@ -1632,9 +1727,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
           }
           list.push({ id: crypto.randomUUID(), value: domain, enabled: true });
           chrome.storage.local.set({ [listKey]: list }, () => {
-            chrome.notifications.create({
-              type: 'basic', iconUrl: 'logo.png', title, message
-            });
+            notifyUser(title, message);
             resolve(true);
           });
         });
@@ -1651,10 +1744,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
       const newProxyList = proxyList.filter(s => String(s.value).toLowerCase() !== domain.toLowerCase());
       const newDirectList = directList.filter(s => String(s.value).toLowerCase() !== domain.toLowerCase());
       chrome.storage.local.set({ proxyList: newProxyList, directList: newDirectList }, () => {
-        chrome.notifications.create({
-          type: 'basic', iconUrl: 'logo.png',
-          title: 'Удалено из списков', message: `${domain} удалён из всех списков`
-        });
+        notifyUser('Удалено из списков', `${domain} удалён из всех списков`);
       });
     }
   });
@@ -1685,11 +1775,7 @@ function addRelatedDomains(tabId, listKey) {
 
       if (addedCount === 0) { resolve(0); return; }
       chrome.storage.local.set({ [listKey]: list }, () => {
-        chrome.notifications.create({
-          type: 'basic', iconUrl: 'logo.png',
-          title: 'Связанные домены добавлены',
-          message: `Автоматически добавлено ${addedCount} связанных доменов`
-        });
+        notifyUser('Связанные домены добавлены', `Автоматически добавлено ${addedCount} связанных доменов`);
         resolve(addedCount);
       });
     });
@@ -1944,6 +2030,10 @@ chrome.storage.onChanged.addListener((changes) => {
     if (logFlushTimer) { clearTimeout(logFlushTimer); logFlushTimer = null; }
   }
 
+  if (changes.notificationsEnabled) {
+    notificationsEnabled = changes.notificationsEnabled.newValue !== false;
+  }
+
   const relevant = ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled'];
   if (!relevant.some(key => changes[key])) return;
 
@@ -1992,6 +2082,7 @@ if (chrome.notifications && chrome.notifications.onClicked) {
 
 restoreTabDomains();
 initStats();
+loadNotificationPreference();
 
 chrome.storage.local.get(['lastProxyError', 'lastIssue'], (data) => {
   if (data.lastProxyError && typeof data.lastProxyError === 'object') {
@@ -1999,6 +2090,11 @@ chrome.storage.local.get(['lastProxyError', 'lastIssue'], (data) => {
   }
   if (data.lastIssue && typeof data.lastIssue === 'object') {
     lastIssue = data.lastIssue;
+    // После перезапуска service worker возвращаем точку, если проблема свежая.
+    if (Date.now() - Number(lastIssue.at || 0) < 30 * 60 * 1000) {
+      const isInfo = lastIssue.kind === 'fallback';
+      setIconDot(isInfo ? 'info' : 'error', isInfo ? INFO_DOT_TTL : 0);
+    }
   }
 });
 

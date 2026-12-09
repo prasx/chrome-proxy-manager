@@ -21,6 +21,7 @@ const appliedProxyValues = [];
 let lastMessageListener = null;
 let runtimeLastError = null;
 let activeTabUrl = 'https://example.com/page';
+let notificationCreateCount = 0;
 
 function readKeys(keys) {
   if (keys == null) return { ...store };
@@ -103,14 +104,16 @@ const chrome = {
   action: {
     setBadgeText() {},
     setBadgeBackgroundColor() {},
-    setTitle() {}
+    setBadgeTextColor() {},
+    setTitle() {},
+    setIcon() {}
   },
   contextMenus: {
     removeAll(cb) { setTimeout(() => cb && cb(), 0); },
     create() {},
     onClicked: events.contextClicked
   },
-  notifications: { create() {} },
+  notifications: { create() { notificationCreateCount += 1; } },
   privacy: {
     network: {
       webRTCIPHandlingPolicy: {
@@ -493,4 +496,15 @@ test('net error hints explain transport failures, not auth', () => {
   assert.match(refused, /закрыт/);
   const timeout = vm.runInContext('describeNetError("net::ERR_TIMED_OUT")', sandbox);
   assert.match(timeout, /Таймаут/);
+});
+
+test('system notifications respect the settings toggle', () => {
+  vm.runInContext('notificationsEnabled = false;', sandbox);
+  const count = notificationCreateCount;
+  vm.runInContext('notifyUser("Тест", "Сообщение");', sandbox);
+  assert.equal(notificationCreateCount, count, 'при выключенных уведомлениях create не вызывается');
+
+  vm.runInContext('notificationsEnabled = true;', sandbox);
+  vm.runInContext('notifyUser("Тест", "Сообщение");', sandbox);
+  assert.equal(notificationCreateCount, count + 1);
 });
