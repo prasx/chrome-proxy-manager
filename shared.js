@@ -741,31 +741,29 @@ function generatePAC(config) {
 
 /**
  * Подбирает прокси для HTTP-авторизации по challenger'у.
- * Никогда не отдаёт пароль «чужому» прокси: только точное совпадение
- * host:port или единственный настроенный прокси с логином.
+ * Пароль отдаётся только при точном совпадении host:port с настроенным
+ * прокси (если таких несколько — активному). Никаких догадок «по порту»
+ * или «единственному серверу»: иначе чужой прокси может запросить пароль.
  * @returns {object|null}
  */
 function findProxyForAuthChallenge(challenger, proxies, activeProxyId) {
+  const normalizeHost = value => String(value || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   const withCredentials = (proxies || []).filter(p =>
     isProxyConfigured(p) && String(p.username || '').trim() !== ''
   );
   if (withCredentials.length === 0) return null;
 
-  const host = challenger && challenger.host ? String(challenger.host).trim().toLowerCase() : '';
+  const host = normalizeHost(challenger && challenger.host);
   const port = challenger ? parseInt(challenger.port, 10) : NaN;
-  if (host && Number.isFinite(port)) {
-    const exact = withCredentials.filter(p =>
-      String(p.host).trim().toLowerCase() === host && parseInt(p.port, 10) === port
-    );
-    if (exact.length === 1) return exact[0];
-    if (exact.length > 1) {
-      return exact.find(p => sameProxyId(p.id, activeProxyId)) || exact[0];
-    }
-    // Challenge может прийти с IP вместо hostname — если порт уникален, это тот же прокси.
-    const byPort = withCredentials.filter(p => parseInt(p.port, 10) === port);
-    if (byPort.length === 1) return byPort[0];
+  if (!host || !Number.isFinite(port)) return null;
+
+  const exact = withCredentials.filter(p =>
+    normalizeHost(p.host) === host && parseInt(p.port, 10) === port
+  );
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) {
+    return exact.find(p => sameProxyId(p.id, activeProxyId)) || exact[0];
   }
-  if (withCredentials.length === 1) return withCredentials[0];
   return null;
 }
 

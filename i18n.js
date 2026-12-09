@@ -210,6 +210,7 @@
     "Экспорт логов": "Export logs",
     "Экспорт настроек": "Export settings",
     "Экспорт, импорт и управление статистикой": "Export, import and statistics",
+    "Управление статистикой и диагностикой": "Statistics and diagnostics",
     "Это займёт пару секунд": "This takes a couple of seconds",
     "нет данных": "no data",
     "Язык": "Language",

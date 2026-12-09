@@ -28,7 +28,7 @@ A Chrome extension for per-site traffic routing through local and remote proxies
 - **Dashboard** — overview, servers with IP checks, rules, logs and settings.
 - **Readable errors** — the popup shows the reason, details go to the logs; a notification opens the log on click.
 - **Status dot** — a red dot on the icon for errors, an amber dot when switching to a reserve (the primary failed). A planned switch to a faster server shows no dot and no notification. Chrome system notifications can be turned on or off in the settings.
-- **Settings** — state summary, timeout slider, WebRTC protection, Kill switch, server auto-switching, rules/settings sync, import/export and statistics reset.
+- **Settings** — state summary, timeout slider, WebRTC protection, Kill switch, server auto-switching, rules/settings sync and statistics reset.
 - **Sync and diagnostics** — rules and settings can be synced through `chrome.storage.sync` (servers and passwords are not synced), and “Copy diagnostics” collects the version, statuses and recent logs into one text.
 
 ## Screenshots
@@ -141,6 +141,15 @@ Workarounds:
 
 Credentials are stored locally in the Chrome profile and are never sent anywhere except the proxy itself.
 
+## Security
+
+- **No content scripts and no external messaging.** The extension never injects into sites, and web pages cannot send commands to the service worker.
+- **No remote code and no `eval`.** The PAC is built locally from validated hosts, ports and rules. The UI loads no third-party scripts; the Manrope and JetBrains Mono fonts ship with the extension (OFL) instead of being fetched from Google Fonts.
+- **Proxy passwords** live only in `chrome.storage.local`; they are not synced or exported. Chrome does not encrypt extension storage, so OS profile protection remains the user's responsibility.
+- **Proxy authentication** returns the username and password only on an exact `host:port` match with a configured server; site authentication never receives proxy credentials.
+- **Logs and diagnostics** may contain visited domains. Diagnostics are copied only on demand and never include passwords.
+- **Broad permissions** (`<all_urls>`, `webRequest`, `tabs`) are required to route traffic, test proxies and collect tab domains; no content scripts are used.
+
 ## Settings
 
 The settings page shows the current state and changes parameters without a reload:
@@ -151,7 +160,6 @@ The settings page shows the current state and changes parameters without a reloa
 - Chrome system notifications about server switches and proxy errors;
 - server auto-switching;
 - rules/settings sync;
-- configuration export and import;
 - statistics reset.
 
 ## Rule patterns

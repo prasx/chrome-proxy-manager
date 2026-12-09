@@ -5,9 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Proxy Manager: панель управления</title>
 <meta name="description" content="Маршрутизация трафика через прокси: серверы, правила, проверка и логи." />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -368,7 +365,7 @@
         <header class="settings-section__head">
           <div class="settings-section__copy">
             <h2 class="settings-section__title">Данные</h2>
-            <p class="settings-section__desc">Экспорт, импорт и управление статистикой</p>
+            <p class="settings-section__desc">Управление статистикой и диагностикой</p>
           </div>
         </header>
         <div class="field-group">
@@ -386,8 +383,6 @@
           </div>
         </div>
         <div class="settings-actions">
-          <button class="btn btn-secondary" id="dashExportBtn" type="button">Экспорт настроек</button>
-          <button class="btn btn-secondary" id="dashImportBtn" type="button">Импорт настроек</button>
           <button class="btn btn-secondary" id="dashSyncPullBtn" type="button" title="Загрузить правила и настройки из chrome.storage.sync">Загрузить из синхронизации</button>
           <button class="btn btn-secondary" id="dashDiagnosticsBtn" type="button" title="Скопировать версию, настройки без паролей, статусы и последние логи">Скопировать диагностику</button>
           <button class="btn btn-danger" id="dashResetStatsBtn" type="button">Сбросить статистику</button>

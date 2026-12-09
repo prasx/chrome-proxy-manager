@@ -216,12 +216,17 @@ test('auth credentials only go to the matching proxy', () => {
   ];
   const exact = findProxyForAuthChallenge({ host: 'b.test', port: 8080 }, proxies, 'a');
   assert.equal(exact.id, 'b');
-  const byUniquePort = findProxyForAuthChallenge({ host: '10.0.0.9', port: 8080 }, proxies, 'a');
-  assert.equal(byUniquePort.id, 'b');
+  // A different host on the same port must never receive credentials.
+  assert.equal(findProxyForAuthChallenge({ host: '10.0.0.9', port: 8080 }, proxies, 'a'), null);
   assert.equal(findProxyForAuthChallenge({ host: 'unknown.test', port: 1 }, proxies, 'a'), null);
 
   const single = [proxy({ username: 'only', password: 'secret' })];
-  assert.equal(findProxyForAuthChallenge({ host: '10.0.0.1', port: 3128 }, single, null).username, 'only');
+  assert.equal(findProxyForAuthChallenge({ host: '10.0.0.1', port: 3128 }, single, null), null);
+  assert.equal(findProxyForAuthChallenge({}, single, null), null);
+  assert.equal(
+    findProxyForAuthChallenge({ host: '127.0.0.1', port: 1080 }, single, null).username,
+    'only'
+  );
 
   const noCredentials = proxies.map(p => ({ ...p, username: '', password: '' }));
   assert.equal(findProxyForAuthChallenge({ host: 'a.test', port: 1080 }, noCredentials, 'a'), null);

@@ -1102,42 +1102,6 @@ function initSettingsPage() {
   );
 }
 
-// ============= ЭКСПОРТ / ИМПОРТ =============
-
-$('dashExportBtn').addEventListener('click', () => {
-  chrome.storage.local.get([
-    'proxyList', 'directList', 'proxies', 'activeProxyId',
-    'extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled',
-    'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled',
-    'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled'
-  ], (result) => {
-    const config = {
-      version: '1.2',
-      exportDate: new Date().toISOString(),
-      proxyList: result.proxyList || [],
-      directList: result.directList || [],
-      proxies: result.proxies || [],
-      activeProxyId: result.activeProxyId || null,
-      extensionEnabled: result.extensionEnabled !== false,
-      autoProxyEnabled: result.autoProxyEnabled !== false,
-      autoProxyTimeoutEnabled: result.autoProxyTimeoutEnabled === true,
-      autoProxyTimeout: result.autoProxyTimeout || 5,
-      autoAddRelated: result.autoAddRelated === true,
-      webrtcProtectionEnabled: result.webrtcProtectionEnabled === true,
-      killSwitchEnabled: result.killSwitchEnabled === true,
-      notificationsEnabled: result.notificationsEnabled !== false,
-      autoSwitchEnabled: result.autoSwitchEnabled !== false
-    };
-    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `proxy-config-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  });
-});
-
 // ============= ДИАГНОСТИКА =============
 
 function copyDiagnostics() {
@@ -1201,49 +1165,6 @@ $('dashSyncPullBtn').addEventListener('click', () => {
     loadData();
     showToast('Правила и настройки загружены из синхронизации', 'success');
   });
-});
-
-$('dashImportBtn').addEventListener('click', () => {  const fileInput = document.createElement('input');
-  fileInput.type = 'file';
-  fileInput.accept = '.json,application/json';
-  fileInput.onchange = (event) => {
-    const file = event.target.files && event.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (loadEvent) => {
-      try {
-        const config = JSON.parse(String(loadEvent.target.result));
-        if (!Array.isArray(config.proxyList) && !Array.isArray(config.directList) && !Array.isArray(config.proxies)) {
-          throw new Error('Неверный формат файла');
-        }
-        const updates = {};
-        const arrayKeys = ['proxyList', 'directList', 'proxies'];
-        arrayKeys.forEach(key => {
-          if (Array.isArray(config[key])) updates[key] = config[key].filter(item => item && typeof item === 'object');
-        });
-        const scalarKeys = [
-          'extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled',
-          'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled',
-          'notificationsEnabled', 'autoSwitchEnabled'
-        ];
-        scalarKeys.forEach(key => {
-          if (config[key] !== undefined) updates[key] = config[key];
-        });
-        if (config.activeProxyId !== undefined) updates.activeProxyId = config.activeProxyId;
-        if (Array.isArray(updates.proxies) && updates.proxies.length > 0 && !updates.activeProxyId) {
-          updates.activeProxyId = updates.proxies[0].id;
-        }
-        chrome.storage.local.set(updates, () => {
-          loadData();
-          showToast('Конфигурация импортирована', 'success');
-        });
-      } catch (error) {
-        showToast('Ошибка импорта: ' + (error.message || error), 'error');
-      }
-    };
-    reader.readAsText(file);
-  };
-  fileInput.click();
 });
 
 $('dashResetStatsBtn').addEventListener('click', () => {

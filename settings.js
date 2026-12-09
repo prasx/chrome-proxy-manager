@@ -153,41 +153,6 @@ document.getElementById('settingsDirectSearch')?.addEventListener('input', rende
 
 
 
-document.getElementById('exportConfigBtn')?.addEventListener('click', () => {
-  chrome.storage.local.get(['proxyList', 'directList', 'proxies', 'activeProxyId'], (d) => {
-    const config = { version: '1.0', exportDate: new Date().toISOString(), proxyList: d.proxyList || [], directList: d.directList || [], proxies: d.proxies || [], activeProxyId: d.activeProxyId };
-    const json = JSON.stringify(config, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `proxy-config-${new Date().toISOString().split('T')[0]}.json`; a.click();
-    URL.revokeObjectURL(url);
-  });
-});
-
-document.getElementById('importConfigBtn')?.addEventListener('click', () => {
-  document.getElementById('importConfigFile').click();
-});
-
-document.getElementById('importConfigFile')?.addEventListener('change', (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (event) => {
-    try {
-      const config = JSON.parse(event.target.result);
-      if (!config.proxyList && !config.directList && !config.proxies) throw new Error('Неверный формат');
-      const updates = {};
-      if (config.proxyList) updates.proxyList = config.proxyList;
-      if (config.directList) updates.directList = config.directList;
-      if (config.proxies) updates.proxies = config.proxies;
-      if (config.activeProxyId) updates.activeProxyId = config.activeProxyId;
-      chrome.storage.local.set(updates, () => { loadSettings(); showToast('Конфигурация импортирована', 'success'); });
-    } catch (err) { showToast('Ошибка импорта: ' + err.message, 'error'); }
-  };
-  reader.readAsText(file);
-});
-
 document.getElementById('resetStatsBtn')?.addEventListener('click', () => {
   chrome.runtime.sendMessage({ action: 'resetStats' }, () => showToast('Статистика сброшена', 'success'));
 });
