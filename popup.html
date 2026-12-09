@@ -59,9 +59,15 @@
 
     <div class="power-foot">
       <span class="power-checked" id="checkedAt"></span>
+      <span class="kill-switch-badge" id="killSwitchBadge" hidden>Kill switch</span>
       <button class="link-btn" id="refreshBtn" type="button">Проверить ещё раз</button>
     </div>
   </section>
+
+  <div class="server-picker">
+    <label class="server-picker__label" for="serverSelect">Сервер</label>
+    <select class="server-picker__select" id="serverSelect" aria-label="Активный прокси-сервер"></select>
+  </div>
 
   <div class="issue-banner" id="issueBanner" hidden aria-live="polite">
     <span class="issue-banner__mark" aria-hidden="true">!</span>

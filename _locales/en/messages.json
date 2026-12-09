@@ -1,0 +1,8 @@
+{
+  "extensionName": {
+    "message": "Proxy Manager"
+  },
+  "extensionDescription": {
+    "message": "Per-site traffic routing through local and remote proxies"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "extensionName": {
+    "message": "Proxy Manager"
+  },
+  "extensionDescription": {
+    "message": "Управление маршрутизацией трафика через локальный прокси"
+  }
+}

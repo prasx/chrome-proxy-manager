@@ -85,6 +85,20 @@
           </div>
           <button class="toggle-switch" data-key="notificationsEnabled"></button>
         </div>
+        <div class="field-row">
+          <div class="field-info">
+            <div class="field-label">Автопереключение серверов</div>
+            <div class="field-desc">Переключать основной сервер при сбое или если резерв заметно быстрее</div>
+          </div>
+          <button class="toggle-switch" data-key="autoSwitchEnabled"></button>
+        </div>
+        <div class="field-row">
+          <div class="field-info">
+            <div class="field-label">Синхронизация правил и настроек</div>
+            <div class="field-desc">Через chrome.storage.sync; серверы и пароли не синхронизируются</div>
+          </div>
+          <button class="toggle-switch" data-key="syncEnabled"></button>
+        </div>
       </div>
     </div>
 
@@ -151,13 +165,6 @@
             <div class="field-desc">Предотвращает утечку реального IP через WebRTC</div>
           </div>
           <button class="toggle-switch" data-key="webrtcProtectionEnabled"></button>
-        </div>
-        <div class="field-row">
-          <div class="field-info">
-            <div class="field-label">DNS через прокси</div>
-            <div class="field-desc">Все DNS-запросы направляются через прокси-сервер (скоро)</div>
-          </div>
-          <button class="toggle-switch" disabled style="opacity:0.4;"></button>
         </div>
         <div class="field-row">
           <div class="field-info">

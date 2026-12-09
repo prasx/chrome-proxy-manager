@@ -527,3 +527,28 @@ test('identical PAC is not re-applied through chrome.proxy.settings.set', async 
 
   assert.equal(appliedProxyValues.length, before, 'тот же PAC не должен устанавливаться повторно');
 });
+
+test('auto-switch can be disabled', async () => {
+  store.proxies = [
+    { id: 'p20', name: 'Main', host: '10.50.0.1', port: 1080, type: 'SOCKS5', enabled: true },
+    { id: 'p21', name: 'Reserve', host: '10.50.0.2', port: 1080, type: 'SOCKS5', enabled: true }
+  ];
+  store.activeProxyId = 'p20';
+  await sendMessage({ action: 'getProxyStatus' });
+  vm.runInContext('autoSwitchEnabled = false;', sandbox);
+
+  const originalFetch = sandbox.fetch;
+  sandbox.fetch = async () => { throw new Error('Failed to fetch'); };
+
+  try {
+    resetSwitchCooldown();
+    events.alarm.emit({ name: 'proxyManagerHealth' });
+    await delay(1500);
+
+    const status = await sendMessage({ action: 'getProxyStatus' });
+    assert.equal(status.activeProxy.id, 'p20', 'при выключенном автопереключении сервер не меняется');
+  } finally {
+    sandbox.fetch = originalFetch;
+    vm.runInContext('autoSwitchEnabled = true;', sandbox);
+  }
+});

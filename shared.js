@@ -632,6 +632,40 @@ function buildProxyReturnChain(proxies, activeProxy, killSwitch) {
 }
 
 /**
+ * Цепочка для правила, привязанного к группе серверов.
+ * Внутри группы активный сервер идёт первым, если он в неё входит.
+ * @returns {string|null}
+ */
+function buildGroupChain(proxies, group, activeProxy, killSwitch) {
+  const key = String(group || '').trim().toLowerCase();
+  if (!key) return null;
+
+  const list = (proxies || []).filter(p =>
+    isProxyConfigured(p) && String(p.group || '').trim().toLowerCase() === key
+  );
+  if (list.length === 0) return null;
+
+  const ordered = activeProxy && list.some(p => sameProxyId(p.id, activeProxy.id))
+    ? [list.find(p => sameProxyId(p.id, activeProxy.id)), ...list.filter(p => !sameProxyId(p.id, activeProxy.id))]
+    : list;
+
+  const seen = new Set();
+  const chain = [];
+  ordered.forEach(proxy => {
+    const pac = proxyToPacString(proxy);
+    const id = pac.toLowerCase();
+    if (pac && !seen.has(id)) {
+      seen.add(id);
+      chain.push(pac);
+    }
+  });
+  if (chain.length === 0) return null;
+
+  const result = chain.join('; ');
+  return killSwitch ? result : result + '; DIRECT';
+}
+
+/**
  * Одна строка условия внутри PAC-функции.
  */
 function generatePACondition(pattern, result) {
@@ -703,7 +737,19 @@ function generatePAC(config) {
 
   const ipCheck = `  if (${buildIpCheckCondition()}) return "${escapePacString(activeRoute)}";\n`;
 
-  if (!chain) {
+  // Цепочки для правил, привязанных к группам серверов.
+  const groupChains = new Map();
+  (cfg.proxyList || []).forEach(site => {
+    if (!site || site.enabled === false) return;
+    const group = String(site.group || '').trim();
+    if (!group) return;
+    const key = group.toLowerCase();
+    if (groupChains.has(key)) return;
+    const groupChain = buildGroupChain(cfg.proxies || [], group, activeProxy, killSwitch);
+    if (groupChain) groupChains.set(key, groupChain);
+  });
+
+  if (!chain && groupChains.size === 0) {
     return 'function FindProxyForURL(url, host) {\n' + ipCheck +
       (killSwitch ? '  return "PROXY 0.0.0.0:0";\n}' : '  return "DIRECT";\n}');
   }
@@ -725,7 +771,9 @@ function generatePAC(config) {
     const pattern = String(site.value || '').trim().toLowerCase();
     if (!pattern || proxySeen.has(pattern) || directSeen.has(pattern) || !isValidDomain(pattern)) return;
     proxySeen.add(pattern);
-    proxyRules.push(generatePACondition(pattern, chain));
+    const groupKey = String(site.group || '').trim().toLowerCase();
+    const ruleChain = (groupKey && groupChains.get(groupKey)) || chain || 'DIRECT';
+    proxyRules.push(generatePACondition(pattern, ruleChain));
   });
 
   let code = 'function FindProxyForURL(url, host) {\n';
@@ -784,14 +832,31 @@ function clearBadge() {
 const expandedGroups = new Set();
 
 /**
+ * Селектор группы серверов для правила (только для списка «Через прокси»).
+ * @returns {string} HTML или пустая строка
+ */
+function ruleGroupSelect(site, listType, groups) {
+  if (listType !== 'proxyList' || !Array.isArray(groups) || groups.length === 0) return '';
+  const current = String(site.group || '');
+  const options = ['<option value="">Все серверы</option>']
+    .concat(groups.map(group => {
+      const selected = group === current ? ' selected' : '';
+      return `<option value="${escapeHtml(group)}"${selected}>${escapeHtml(group)}</option>`;
+    }))
+    .join('');
+  return `<select class="site-item__group" data-id="${escapeHtml(site.id)}" data-list="${listType}" aria-label="Группа серверов для ${escapeHtml(site.value)}">${options}</select>`;
+}
+
+/**
  * Рендерит список правил (прокси/direct) с группировкой и поиском.
  * @param {Array} sites Список правил
  * @param {HTMLElement} container DOM-контейнер
  * @param {'proxyList'|'directList'} listType
  * @param {HTMLInputElement} [searchInput]
  * @param {HTMLElement} [countEl]
+ * @param {Array<string>} [groups] Группы серверов для списка прокси
  */
-function renderSiteList(sites, container, listType, searchInput, countEl) {
+function renderSiteList(sites, container, listType, searchInput, countEl, ruleGroups) {
   if (!container) return;
   const query = searchInput && searchInput.value ? searchInput.value.toLowerCase().trim() : '';
   const all = sites || [];
@@ -826,6 +891,7 @@ function renderSiteList(sites, container, listType, searchInput, countEl) {
       const subsHtml = otherSites.map(site => `<div class="site-item subdomain-item">
           <div class="site-item__name">${escapeHtml(site.value)}</div>
           <div class="site-item__actions">
+            ${ruleGroupSelect(site, listType, ruleGroups)}
             <button type="button" class="site-item__toggle ${site.enabled ? 'active' : ''}" role="switch" aria-checked="${site.enabled ? 'true' : 'false'}" aria-label="${site.enabled ? 'Отключить' : 'Включить'}: ${escapeHtml(site.value)}" data-id="${escapeHtml(site.id)}" data-list="${listType}"></button>
             <button type="button" class="delete-btn" aria-label="Удалить ${escapeHtml(site.value)}" data-id="${escapeHtml(site.id)}" data-list="${listType}">&times;</button>
           </div>
@@ -838,6 +904,7 @@ function renderSiteList(sites, container, listType, searchInput, countEl) {
           ${disabledCount > 0 ? `<span class="sub-count off" title="Отключено">${disabledCount}</span>` : ''}
         </div>
         <div class="site-item__actions">
+          ${ruleGroupSelect(mainSite, listType, ruleGroups)}
           <button type="button" class="site-item__toggle ${mainSite.enabled ? 'active' : ''}" role="switch" aria-checked="${mainSite.enabled ? 'true' : 'false'}" aria-label="${toggleLabel}: ${escapeHtml(mainSite.value)}" data-id="${escapeHtml(mainSite.id)}" data-list="${listType}"></button>
           <button type="button" class="delete-btn" aria-label="Удалить ${escapeHtml(mainSite.value)}" data-id="${escapeHtml(mainSite.id)}" data-list="${listType}">&times;</button>
         </div>
@@ -848,6 +915,7 @@ function renderSiteList(sites, container, listType, searchInput, countEl) {
       groupDiv.innerHTML = `<div class="site-item">
         <div class="site-item__name">${escapeHtml(site.value)}</div>
         <div class="site-item__actions">
+          ${ruleGroupSelect(site, listType, ruleGroups)}
           <button type="button" class="site-item__toggle ${site.enabled ? 'active' : ''}" role="switch" aria-checked="${site.enabled ? 'true' : 'false'}" aria-label="${site.enabled ? 'Отключить' : 'Включить'}: ${escapeHtml(site.value)}" data-id="${escapeHtml(site.id)}" data-list="${listType}"></button>
           <button type="button" class="delete-btn" aria-label="Удалить ${escapeHtml(site.value)}" data-id="${escapeHtml(site.id)}" data-list="${listType}">&times;</button>
         </div>
@@ -886,6 +954,24 @@ function setupRuleListHandlers(container, onDataChange) {
     if (expanded) expandedGroups.add(header.dataset.group);
     else expandedGroups.delete(header.dataset.group);
   };
+
+  container.addEventListener('change', (e) => {
+    const select = e.target.closest('.site-item__group');
+    if (!select) return;
+    const id = select.dataset.id;
+    const listKey = select.dataset.list;
+    const group = String(select.value || '').trim();
+    chrome.storage.local.get([listKey], (data) => {
+      const list = Array.isArray(data[listKey]) ? data[listKey].slice() : [];
+      const target = list.find(site => site && String(site.id) === String(id));
+      if (!target) return;
+      if (group) target.group = group;
+      else delete target.group;
+      chrome.storage.local.set({ [listKey]: list }, () => {
+        if (typeof onDataChange === 'function') onDataChange();
+      });
+    });
+  });
 
   container.addEventListener('click', (e) => {
     const deleteBtn = e.target.closest('.delete-btn');

@@ -10,7 +10,8 @@ let data = {
   extensionEnabled: true,
   autoProxyEnabled: true,
   killSwitchEnabled: false,
-  proxyHealth: {}
+  proxyHealth: {},
+  proxyHistory: {}
 };
 
 let currentPage = 'overview';
@@ -35,7 +36,7 @@ const testResults = new Map();
 
 function loadData(callback) {
   chrome.storage.local.get(
-    ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'proxyHealth'],
+    ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'proxyHealth', 'proxyHistory'],
     (result) => {
       data.proxyList = (Array.isArray(result.proxyList) ? result.proxyList : []).filter(item => item && typeof item === 'object');
       data.directList = (Array.isArray(result.directList) ? result.directList : []).filter(item => item && typeof item === 'object');
@@ -46,6 +47,9 @@ function loadData(callback) {
       data.killSwitchEnabled = result.killSwitchEnabled === true;
       data.proxyHealth = result.proxyHealth && typeof result.proxyHealth === 'object'
         ? result.proxyHealth
+        : {};
+      data.proxyHistory = result.proxyHistory && typeof result.proxyHistory === 'object'
+        ? result.proxyHistory
         : {};
 
       renderAll();
@@ -306,8 +310,7 @@ $('dashTestActiveBtn').addEventListener('click', probeHealth);
 
 // ============= СЕРВЕРЫ =============
 
-function renderTestResult(result) {
-  if (!result) return '<span class="server-test">—</span>';
+function renderTestResult(result) {  if (!result) return '<span class="server-test">—</span>';
   if (result.state === 'checking') return '<span class="server-test">Проверка…</span>';
   if (result.state === 'success') {
     const latency = `${Math.round(result.latencyMs || 0)} мс`;
@@ -319,6 +322,47 @@ function renderTestResult(result) {
     return `<span class="server-test is-good">${ip}<span class="server-test__detail">, ${latency}</span></span>`;
   }
   return `<span class="server-test is-error">Ошибка<span class="server-test__detail">${escapeHtml(result.message || 'Прокси недоступен')}</span></span>`;
+}
+
+function proxyHistoryPoints(proxyId) {
+  const list = data.proxyHistory && data.proxyHistory[String(proxyId)];
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(point => point && Number.isFinite(Number(point.latency)))
+    .slice(-24);
+}
+
+function jitterFor(proxyId) {
+  const values = proxyHistoryPoints(proxyId).map(point => Number(point.latency));
+  if (values.length < 2) return null;
+  let sum = 0;
+  for (let i = 1; i < values.length; i += 1) sum += Math.abs(values[i] - values[i - 1]);
+  return Math.round(sum / (values.length - 1));
+}
+
+function sparklineSvg(proxyId) {
+  const values = proxyHistoryPoints(proxyId).map(point => Number(point.latency));
+  if (values.length < 2) return '';
+  const width = 64;
+  const height = 16;
+  const pad = 1.5;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+  const points = values.map((value, index) => {
+    const x = pad + (index / (values.length - 1)) * (width - pad * 2);
+    const y = height - pad - ((value - min) / range) * (height - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  return `<svg class="server-sparkline" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+
+function renderHistoryCell(proxyId) {
+  const spark = sparklineSvg(proxyId);
+  if (!spark) return '';
+  const jitter = jitterFor(proxyId);
+  const title = jitter == null ? 'История пинга' : `История пинга, джиттер ±${jitter} мс`;
+  return `<span class="server-spark" title="${title}">${spark}${jitter != null ? `<span class="server-jitter">±${jitter} мс</span>` : ''}</span>`;
 }
 
 function proxyHealthFor(proxyId) {
@@ -405,13 +449,14 @@ function renderServers() {
           <option value="PROXY" ${typeValue === 'PROXY' ? 'selected' : ''}>HTTP</option>
           <option value="HTTPS" ${typeValue === 'HTTPS' ? 'selected' : ''}>HTTPS</option>
         </select>
+        <input type="text" class="proxy-item__field" value="${escapeHtml(proxy.group || '')}" data-id="${escapeHtml(id)}" data-field="group" placeholder="Группа" aria-label="Группа серверов" style="max-width:120px;margin-top:4px;">
       </td>
       <td>
         <input type="text" class="proxy-item__field" value="${escapeHtml(proxy.username || '')}" data-id="${escapeHtml(id)}" data-field="username" placeholder="Логин" aria-label="Логин прокси" autocomplete="off" style="max-width:110px;margin-bottom:4px;">
         <input type="password" class="proxy-item__field" value="${escapeHtml(proxy.password || '')}" data-id="${escapeHtml(id)}" data-field="password" placeholder="Пароль" aria-label="Пароль прокси" autocomplete="new-password" style="max-width:110px;">
         ${socksWarning ? '<span class="inline-warning">Chrome не умеет авторизоваться на SOCKS — используйте IP-привязку или HTTP(S)</span>' : ''}
       </td>
-      <td class="server-test-cell" data-test-id="${escapeHtml(id)}" aria-live="polite">${renderTestResult(testResult)}</td>
+      <td class="server-test-cell" data-test-id="${escapeHtml(id)}" aria-live="polite">${renderTestResult(testResult)}${renderHistoryCell(id)}</td>
       <td>
         <div class="server-actions">
           <button class="server-btn" type="button" title="Проверить прокси" aria-label="Проверить ${escapeHtml(proxy.name || proxy.host || 'прокси')}" data-id="${escapeHtml(id)}" data-action="test">
@@ -776,7 +821,11 @@ function renderRules() {
   const directContainer = $('directRuleList');
   setupRuleListHandlers(proxyContainer, loadData);
   setupRuleListHandlers(directContainer, loadData);
-  renderSiteList(data.proxyList, proxyContainer, 'proxyList', $('proxyRuleSearch'), $('proxyRuleCount'));
+  const groups = [...new Set([
+    ...data.proxies.map(p => String(p.group || '').trim()),
+    ...data.proxyList.map(r => String(r.group || '').trim())
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+  renderSiteList(data.proxyList, proxyContainer, 'proxyList', $('proxyRuleSearch'), $('proxyRuleCount'), groups);
   renderSiteList(data.directList, directContainer, 'directList', $('directRuleSearch'), $('directRuleCount'));
 }
 
@@ -806,6 +855,96 @@ $('directRuleInput').addEventListener('keydown', (event) => {
 $('proxyRuleSearch').addEventListener('input', renderRules);
 $('directRuleSearch').addEventListener('input', renderRules);
 
+// ============= ПРОВЕРКА МАРШРУТА (PAC DEBUG) =============
+
+/**
+ * Повторяет решение сгенерированного PAC без eval: CSP расширения
+ * запрещает new Function, поэтому считаем по тем же правилам и цепочкам.
+ */
+function simulateRoute(url, host) {
+  const activeProxy = findProxyById(data.proxies, data.activeProxyId);
+  const activeRoute = isProxyConfigured(activeProxy) ? proxyToPacString(activeProxy) : 'DIRECT';
+
+  if (IP_CHECK_HOSTS.some(base => host === base || host.endsWith('.' + base))) {
+    return activeRoute;
+  }
+
+  const valid = value => {
+    const pattern = String(value || '').trim().toLowerCase();
+    return Boolean(pattern) && isValidDomain(pattern);
+  };
+  const directRule = data.directList.find(site =>
+    site && site.enabled !== false && valid(site.value) && hostMatches(host, site.value, url)
+  );
+  if (directRule) return 'DIRECT';
+
+  const proxyRule = data.proxyList.find(site =>
+    site && site.enabled !== false && valid(site.value) && hostMatches(host, site.value, url)
+  );
+  if (proxyRule) {
+    const groupChain = proxyRule.group
+      ? buildGroupChain(data.proxies, proxyRule.group, activeProxy, data.killSwitchEnabled === true)
+      : null;
+    const chain = groupChain || buildProxyReturnChain(data.proxies, activeProxy, data.killSwitchEnabled === true);
+    return chain || 'DIRECT';
+  }
+
+  return data.killSwitchEnabled === true ? 'PROXY 0.0.0.0:0' : 'DIRECT';
+}
+
+function testRoute() {
+  const input = $('routeTestInput');
+  const box = $('routeTestResult');
+  if (!input || !box) return;
+
+  const raw = String(input.value || '').trim();
+  if (!raw) {
+    box.textContent = 'Введите URL…';
+    return;
+  }
+
+  let url;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'https://' + raw);
+  } catch (_) {
+    box.textContent = 'Не удалось разобрать адрес';
+    return;
+  }
+  const host = url.hostname.toLowerCase();
+
+  let decision = '';
+  try {
+    decision = simulateRoute(url.href, host);
+  } catch (error) {
+    box.textContent = 'Ошибка проверки: ' + ((error && error.message) || error);
+    return;
+  }
+
+  const directRule = data.directList.find(s => s && s.enabled !== false && hostMatches(host, s.value, url.href));
+  const proxyRule = directRule ? null : data.proxyList.find(s => s && s.enabled !== false && hostMatches(host, s.value, url.href));
+  const matched = directRule
+    ? { route: 'DIRECT', value: directRule.value, group: '' }
+    : proxyRule
+      ? { route: 'PROXY', value: proxyRule.value, group: String(proxyRule.group || '') }
+      : null;
+
+  const blocked = /0\.0\.0\.0:0/.test(decision);
+  const verdict = blocked ? 'Заблокировано (Kill switch)' : decision === 'DIRECT' ? 'Напрямую' : 'Через прокси';
+  const ruleText = matched
+    ? `<code>${escapeHtml(matched.value)}</code> (${matched.route === 'PROXY' ? 'прокси' : 'напрямую'}${matched.group ? `, группа ${escapeHtml(matched.group)}` : ''})`
+    : 'нет совпадений';
+
+  box.innerHTML =
+    `<div><strong>${escapeHtml(verdict)}</strong> · <code>${escapeHtml(host)}</code></div>` +
+    `<div>Правило: ${ruleText}</div>` +
+    (blocked ? '' : `<div>PAC: <code>${escapeHtml(decision)}</code></div>`);
+}
+
+$('routeTestBtn').addEventListener('click', testRoute);
+$('routeTestInput').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') testRoute();
+});
+
 // ============= НАСТРОЙКИ =============
 
 let settingsData = {
@@ -816,7 +955,9 @@ let settingsData = {
   autoAddRelated: false,
   webrtcProtectionEnabled: false,
   killSwitchEnabled: false,
-  notificationsEnabled: true
+  notificationsEnabled: true,
+  autoSwitchEnabled: true,
+  syncEnabled: false
 };
 
 function updateKillSwitchWarning() {
@@ -874,7 +1015,9 @@ function saveSettingsData() {
     autoAddRelated: settingsData.autoAddRelated,
     webrtcProtectionEnabled: settingsData.webrtcProtectionEnabled,
     killSwitchEnabled: settingsData.killSwitchEnabled,
-    notificationsEnabled: settingsData.notificationsEnabled
+    notificationsEnabled: settingsData.notificationsEnabled,
+    autoSwitchEnabled: settingsData.autoSwitchEnabled,
+    syncEnabled: settingsData.syncEnabled
   });
 
   chrome.runtime.sendMessage({ action: 'setWebrtcPolicy', enabled: settingsData.webrtcProtectionEnabled }, () => {
@@ -894,7 +1037,7 @@ function saveSettingsData() {
 function initSettingsPage() {
   chrome.storage.local.get(
     ['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout',
-      'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled'],
+      'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled', 'syncEnabled'],
     (result) => {
       settingsData.extensionEnabled = result.extensionEnabled !== false;
       settingsData.autoProxyEnabled = result.autoProxyEnabled !== false;
@@ -904,6 +1047,8 @@ function initSettingsPage() {
       settingsData.webrtcProtectionEnabled = result.webrtcProtectionEnabled === true;
       settingsData.killSwitchEnabled = result.killSwitchEnabled === true;
       settingsData.notificationsEnabled = result.notificationsEnabled !== false;
+      settingsData.autoSwitchEnabled = result.autoSwitchEnabled !== false;
+      settingsData.syncEnabled = result.syncEnabled === true;
 
       document.querySelectorAll('#page-settings .toggle-switch[data-key]').forEach(sw => {
         const key = sw.dataset.key;
@@ -943,7 +1088,7 @@ $('dashExportBtn').addEventListener('click', () => {
     'proxyList', 'directList', 'proxies', 'activeProxyId',
     'extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled',
     'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled',
-    'killSwitchEnabled', 'notificationsEnabled'
+    'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled'
   ], (result) => {
     const config = {
       version: '1.2',
@@ -959,7 +1104,8 @@ $('dashExportBtn').addEventListener('click', () => {
       autoAddRelated: result.autoAddRelated === true,
       webrtcProtectionEnabled: result.webrtcProtectionEnabled === true,
       killSwitchEnabled: result.killSwitchEnabled === true,
-      notificationsEnabled: result.notificationsEnabled !== false
+      notificationsEnabled: result.notificationsEnabled !== false,
+      autoSwitchEnabled: result.autoSwitchEnabled !== false
     };
     const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -971,8 +1117,73 @@ $('dashExportBtn').addEventListener('click', () => {
   });
 });
 
-$('dashImportBtn').addEventListener('click', () => {
-  const fileInput = document.createElement('input');
+// ============= ДИАГНОСТИКА =============
+
+function copyDiagnostics() {
+  const keys = [
+    'routeLogs', 'proxyHealth', 'proxies', 'proxyList', 'directList', 'activeProxyId', 'lastIssue',
+    'extensionEnabled', 'autoProxyEnabled', 'autoSwitchEnabled', 'autoProxyTimeoutEnabled',
+    'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled',
+    'notificationsEnabled'
+  ];
+
+  chrome.storage.local.get(keys, async (d) => {
+    const version = chrome.runtime.getManifest().version;
+    const proxies = (Array.isArray(d.proxies) ? d.proxies : []).map(p => ({
+      name: p.name || '',
+      host: p.host || '',
+      port: p.port || '',
+      type: p.type || '',
+      enabled: p.enabled !== false,
+      group: p.group || '',
+      hasAuth: Boolean(String(p.username || '').trim() || String(p.password || '').trim())
+    }));
+    const health = d.proxyHealth && typeof d.proxyHealth === 'object' ? d.proxyHealth : {};
+    const logs = String(d.routeLogs || '').trim().split('\n').slice(-120).join('\n');
+    const text = [
+      `Proxy Manager ${version}`,
+      `Date: ${new Date().toISOString()}`,
+      `UA: ${navigator.userAgent}`,
+      `extensionEnabled=${d.extensionEnabled !== false} autoProxyEnabled=${d.autoProxyEnabled !== false} autoSwitchEnabled=${d.autoSwitchEnabled !== false}`,
+      `killSwitchEnabled=${d.killSwitchEnabled === true} notificationsEnabled=${d.notificationsEnabled !== false}`,
+      `timeoutEnabled=${d.autoProxyTimeoutEnabled === true} timeout=${d.autoProxyTimeout || 5}`,
+      `activeProxyId=${d.activeProxyId == null ? 'null' : d.activeProxyId}`,
+      `proxies:\n${JSON.stringify(proxies, null, 2)}`,
+      `proxyHealth:\n${JSON.stringify(health, null, 2)}`,
+      `lastIssue:\n${JSON.stringify(d.lastIssue || null, null, 2)}`,
+      `rules: proxyList=${Array.isArray(d.proxyList) ? d.proxyList.length : 0} directList=${Array.isArray(d.directList) ? d.directList.length : 0}`,
+      `routeLogs (last 120):\n${logs || '(пусто)'}`
+    ].join('\n\n');
+
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Диагностика скопирована', 'success');
+    } catch (_) {
+      showToast('Не удалось скопировать диагностику', 'error');
+    }
+  });
+}
+
+$('dashDiagnosticsBtn').addEventListener('click', copyDiagnostics);
+
+$('dashSyncPullBtn').addEventListener('click', () => {
+  chrome.runtime.sendMessage({ action: 'syncPull' }, (response) => {
+    if (chrome.runtime.lastError) {
+      showToast('Фоновый процесс не ответил', 'error');
+      return;
+    }
+    if (!response || !response.success) {
+      showToast(response && response.error === 'sync-disabled'
+        ? 'Сначала включите синхронизацию в настройках'
+        : 'Нечего загружать из синхронизации', 'error');
+      return;
+    }
+    loadData();
+    showToast('Правила и настройки загружены из синхронизации', 'success');
+  });
+});
+
+$('dashImportBtn').addEventListener('click', () => {  const fileInput = document.createElement('input');
   fileInput.type = 'file';
   fileInput.accept = '.json,application/json';
   fileInput.onchange = (event) => {
@@ -993,7 +1204,7 @@ $('dashImportBtn').addEventListener('click', () => {
         const scalarKeys = [
           'extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled',
           'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled',
-          'notificationsEnabled'
+          'notificationsEnabled', 'autoSwitchEnabled'
         ];
         scalarKeys.forEach(key => {
           if (config[key] !== undefined) updates[key] = config[key];
@@ -1036,7 +1247,7 @@ const scheduleReload = debounce(() => {
 }, 250);
 
 chrome.storage.onChanged.addListener((changes) => {
-  const relevant = ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'proxyHealth'];
+  const relevant = ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'proxyHealth', 'proxyHistory'];
   if (relevant.some(key => changes[key])) scheduleReload();
 });
 

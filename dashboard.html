@@ -144,7 +144,7 @@
           <tbody id="serversTableBody"></tbody>
         </table>
       </div>
-      <p class="server-hint">Основной сервер используется для проверки IP. Дополнительные образуют резервную цепочку в указанном порядке.</p>
+      <p class="server-hint">Основной сервер используется для проверки IP. Дополнительные образуют резервную цепочку в указанном порядке. Группа связывает сервер с правилами «Через прокси».</p>
     </div>
 
     <!-- ===== Activity ===== -->
@@ -216,6 +216,19 @@
           <div class="rule-list rule-list--tall" id="directRuleList"></div>
         </section>
       </div>
+
+      <section class="route-tester" aria-labelledby="routeTesterTitle">
+        <div class="route-tester__head">
+          <span class="rule-pane__title" id="routeTesterTitle">Проверить маршрут</span>
+          <span class="version-tag">PAC</span>
+        </div>
+        <p class="route-tester__hint">Введите адрес — покажем, пойдёт он через прокси или напрямую, какое правило сработало и какую цепочку вернул PAC. Группа у сервера и у правила задаёт отдельную цепочку.</p>
+        <div class="route-tester__row">
+          <input type="text" class="input-s" id="routeTestInput" placeholder="https://example.com/page" aria-label="URL для проверки маршрута" />
+          <button class="btn btn-secondary" id="routeTestBtn" type="button">Проверить</button>
+        </div>
+        <div class="route-tester__result" id="routeTestResult" role="status" aria-live="polite">Введите URL…</div>
+      </section>
     </div>
 
     <!-- ===== Settings ===== -->
@@ -301,6 +314,20 @@
             </div>
             <button class="toggle-switch" type="button" role="switch" aria-label="Уведомления Chrome" data-key="notificationsEnabled"></button>
           </div>
+          <div class="field-row">
+            <div class="field-info">
+              <div class="field-label">Автопереключение серверов</div>
+              <div class="field-desc">Переключать основной сервер при сбое или если резерв заметно быстрее</div>
+            </div>
+            <button class="toggle-switch" type="button" role="switch" aria-label="Автопереключение серверов" data-key="autoSwitchEnabled"></button>
+          </div>
+          <div class="field-row">
+            <div class="field-info">
+              <div class="field-label">Синхронизация правил и настроек</div>
+              <div class="field-desc">Через chrome.storage.sync; серверы и пароли не синхронизируются</div>
+            </div>
+            <button class="toggle-switch" type="button" role="switch" aria-label="Синхронизация правил и настроек" data-key="syncEnabled"></button>
+          </div>
         </div>
       </div>
 
@@ -356,6 +383,8 @@
         <div class="settings-actions">
           <button class="btn btn-secondary" id="dashExportBtn" type="button">Экспорт настроек</button>
           <button class="btn btn-secondary" id="dashImportBtn" type="button">Импорт настроек</button>
+          <button class="btn btn-secondary" id="dashSyncPullBtn" type="button" title="Загрузить правила и настройки из chrome.storage.sync">Загрузить из синхронизации</button>
+          <button class="btn btn-secondary" id="dashDiagnosticsBtn" type="button" title="Скопировать версию, настройки без паролей, статусы и последние логи">Скопировать диагностику</button>
           <button class="btn btn-danger" id="dashResetStatsBtn" type="button">Сбросить статистику</button>
         </div>
       </div>

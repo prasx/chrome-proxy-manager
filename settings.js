@@ -4,13 +4,15 @@ let settings = {
   extensionEnabled: true, autoProxyEnabled: true,
   autoProxyTimeoutEnabled: false, autoProxyTimeout: 5, autoAddRelated: false,
   webrtcProtectionEnabled: false, killSwitchEnabled: false, notificationsEnabled: true,
-  proxyList: [], directList: []
+  autoSwitchEnabled: true,
+  syncEnabled: false,
+  proxyList: [], directList: [], proxies: []
 };
 
 // ============= ЗАГРУЗКА =============
 
 function loadSettings(cb) {
-  chrome.storage.local.get(['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'proxyList', 'directList'], (d) => {
+  chrome.storage.local.get(['extensionEnabled', 'autoProxyEnabled', 'autoProxyTimeoutEnabled', 'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled', 'killSwitchEnabled', 'notificationsEnabled', 'autoSwitchEnabled', 'syncEnabled', 'proxyList', 'directList', 'proxies'], (d) => {
     settings.extensionEnabled = d.extensionEnabled !== false;
     settings.autoProxyEnabled = d.autoProxyEnabled !== false;
     settings.autoProxyTimeoutEnabled = d.autoProxyTimeoutEnabled === true;
@@ -19,8 +21,11 @@ function loadSettings(cb) {
     settings.webrtcProtectionEnabled = d.webrtcProtectionEnabled === true;
     settings.killSwitchEnabled = d.killSwitchEnabled === true;
     settings.notificationsEnabled = d.notificationsEnabled !== false;
+    settings.autoSwitchEnabled = d.autoSwitchEnabled !== false;
+    settings.syncEnabled = d.syncEnabled === true;
     settings.proxyList = d.proxyList || [];
     settings.directList = d.directList || [];
+    settings.proxies = d.proxies || [];
     renderAll();
     if (cb) cb();
   });
@@ -56,7 +61,9 @@ function saveSettings() {
     autoAddRelated: settings.autoAddRelated,
     webrtcProtectionEnabled: settings.webrtcProtectionEnabled,
     killSwitchEnabled: settings.killSwitchEnabled,
-    notificationsEnabled: settings.notificationsEnabled
+    notificationsEnabled: settings.notificationsEnabled,
+    autoSwitchEnabled: settings.autoSwitchEnabled,
+    syncEnabled: settings.syncEnabled
   });
   chrome.runtime.sendMessage({ action: 'setWebrtcPolicy', enabled: settings.webrtcProtectionEnabled }, () => {
     void chrome.runtime.lastError;
@@ -90,8 +97,12 @@ function renderRules() {
   const directContainer = document.getElementById('settingsDirectList');
   setupRuleListHandlers(proxyContainer, loadSettings);
   setupRuleListHandlers(directContainer, loadSettings);
+  const groups = [...new Set([
+    ...(settings.proxies || []).map(p => String(p.group || '').trim()),
+    ...settings.proxyList.map(r => String(r.group || '').trim())
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
   renderSiteList(settings.proxyList, proxyContainer, 'proxyList',
-    document.getElementById('settingsProxySearch'), document.getElementById('settingsProxyCount'));
+    document.getElementById('settingsProxySearch'), document.getElementById('settingsProxyCount'), groups);
   renderSiteList(settings.directList, directContainer, 'directList',
     document.getElementById('settingsDirectSearch'), document.getElementById('settingsDirectCount'));
 }

@@ -10,7 +10,8 @@ const state = {
     activeProxyId: null,
     extensionEnabled: true,
     autoProxyEnabled: true,
-    killSwitchEnabled: false
+    killSwitchEnabled: false,
+    proxyHealth: {}
   },
   probe: null,
   probing: false,
@@ -42,7 +43,7 @@ const ISSUE_TITLES = {
 function loadData(options) {
   const opts = options || {};
   chrome.storage.local.get(
-    ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'lastIssue'],
+    ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'lastIssue', 'proxyHealth'],
     (data) => {
       state.data.proxyList = (Array.isArray(data.proxyList) ? data.proxyList : []).filter(item => item && typeof item === 'object');
       state.data.directList = (Array.isArray(data.directList) ? data.directList : []).filter(item => item && typeof item === 'object');
@@ -51,6 +52,7 @@ function loadData(options) {
       state.data.extensionEnabled = data.extensionEnabled !== false;
       state.data.autoProxyEnabled = data.autoProxyEnabled !== false;
       state.data.killSwitchEnabled = data.killSwitchEnabled === true;
+      state.data.proxyHealth = data.proxyHealth && typeof data.proxyHealth === 'object' ? data.proxyHealth : {};
       state.lastIssue = data.lastIssue && typeof data.lastIssue === 'object' ? data.lastIssue : null;
 
       lastConfigKey = currentConfigKey();
@@ -110,6 +112,15 @@ function renderIssue() {
 }
 
 function render() {
+  renderServerPicker();
+  const ksBadge = $('killSwitchBadge');
+  if (ksBadge) {
+    const configured = state.data.proxies.filter(isProxyConfigured).length;
+    ksBadge.hidden = !state.data.killSwitchEnabled;
+    ksBadge.title = configured === 0
+      ? 'Kill switch включён, но нет настроенного прокси: трафик будет блокироваться'
+      : 'Kill switch включён: при обрыве прокси трафик блокируется';
+  }
   const data = state.data;
   const proxy = activeProxy();
   const configured = isProxyConfigured(proxy);
@@ -188,6 +199,32 @@ function render() {
   setText('proxyIp', '…');
   setText('latency', '…');
   setText('checkedAt', '');
+}
+
+// ============= ПЕРЕКЛЮЧАТЕЛЬ СЕРВЕРОВ =============
+
+function renderServerPicker() {
+  const select = $('serverSelect');
+  if (!select) return;
+
+  const configured = state.data.proxies.filter(isProxyConfigured);
+  if (configured.length === 0) {
+    select.innerHTML = '<option value="">Нет настроенных серверов</option>';
+    select.disabled = true;
+    return;
+  }
+
+  select.disabled = false;
+  const health = state.data.proxyHealth || {};
+  select.innerHTML = configured.map(proxy => {
+    const item = health[String(proxy.id)];
+    const latency = item && item.status === 'online' && item.latencyMs
+      ? ` — ${Math.round(item.latencyMs)} мс`
+      : '';
+    const label = `${proxy.name || `${proxy.host}:${proxy.port}`}${latency}`;
+    const selected = sameProxyId(proxy.id, state.data.activeProxyId) ? ' selected' : '';
+    return `<option value="${escapeHtml(String(proxy.id))}"${selected}>${escapeHtml(label)}</option>`;
+  }).join('');
 }
 
 // ============= ПРОВЕРКА ПРОКСИ =============
@@ -287,6 +324,17 @@ $('dashboardBtn').addEventListener('click', () => openDashboard(''));
 $('manageRulesBtn').addEventListener('click', () => openDashboard('#rules'));
 $('refreshBtn').addEventListener('click', probe);
 $('refreshDomainsBtn').addEventListener('click', () => loadPageDomains());
+
+$('serverSelect').addEventListener('change', () => {
+  const select = $('serverSelect');
+  const id = select.value;
+  if (!id) return;
+  select.disabled = true;
+  chrome.storage.local.set({ activeProxyId: id }, () => {
+    select.disabled = false;
+    loadData({ probe: true });
+  });
+});
 
 $('issueLogsBtn').addEventListener('click', () => openDashboard('#activity'));
 $('issueDismissBtn').addEventListener('click', () => {
@@ -682,7 +730,7 @@ function currentConfigKey() {
 const scheduleRefresh = debounce(() => {
   const before = lastConfigKey;
   chrome.storage.local.get(
-    ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'lastIssue'],
+    ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'lastIssue', 'proxyHealth'],
     (data) => {
       state.data.proxyList = (Array.isArray(data.proxyList) ? data.proxyList : []).filter(item => item && typeof item === 'object');
       state.data.directList = (Array.isArray(data.directList) ? data.directList : []).filter(item => item && typeof item === 'object');
@@ -691,6 +739,7 @@ const scheduleRefresh = debounce(() => {
       state.data.extensionEnabled = data.extensionEnabled !== false;
       state.data.autoProxyEnabled = data.autoProxyEnabled !== false;
       state.data.killSwitchEnabled = data.killSwitchEnabled === true;
+      state.data.proxyHealth = data.proxyHealth && typeof data.proxyHealth === 'object' ? data.proxyHealth : {};
       state.lastIssue = data.lastIssue && typeof data.lastIssue === 'object' ? data.lastIssue : null;
 
       lastConfigKey = currentConfigKey();
@@ -712,7 +761,7 @@ const scheduleRefresh = debounce(() => {
 }, 250);
 
 chrome.storage.onChanged.addListener((changes) => {
-  const relevant = ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'lastIssue'];
+  const relevant = ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled', 'lastIssue', 'proxyHealth'];
   if (relevant.some(key => changes[key])) scheduleRefresh();
 });
 

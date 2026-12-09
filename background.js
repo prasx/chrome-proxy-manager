@@ -199,9 +199,10 @@ function configSignature(config) {
     kill: config.killSwitchEnabled === true,
     active: config.activeProxyId == null ? null : String(config.activeProxyId),
     proxies: (config.proxies || []).map(p => [
-      String(p.id), p.enabled !== false, normalizeProxyType(p.type), norm(p.host), String(p.port == null ? '' : p.port)
+      String(p.id), p.enabled !== false, normalizeProxyType(p.type), norm(p.host), String(p.port == null ? '' : p.port),
+      norm(p.group)
     ]),
-    proxy: (config.proxyList || []).map(s => [norm(s.value), s.enabled !== false]),
+    proxy: (config.proxyList || []).map(s => [norm(s.value), s.enabled !== false, norm(s.group)]),
     direct: (config.directList || []).map(s => [norm(s.value), s.enabled !== false])
   });
 }
@@ -246,6 +247,84 @@ function whenApplyIdle(cb) {
 
 /** Системные уведомления Chrome (настройка «Уведомления Chrome»). */
 let notificationsEnabled = true;
+
+/** Автоматическое переключение серверов по здоровью. */
+let autoSwitchEnabled = true;
+
+/**
+ * Синхронизация правил и настроек через chrome.storage.sync.
+ * Серверы и пароли не синхронизируются.
+ */
+const SYNC_KEYS = [
+  'proxyList', 'directList', 'extensionEnabled', 'autoProxyEnabled', 'autoSwitchEnabled',
+  'autoProxyTimeoutEnabled', 'autoProxyTimeout', 'autoAddRelated', 'webrtcProtectionEnabled',
+  'killSwitchEnabled', 'notificationsEnabled'
+];
+let syncEnabled = false;
+let syncApplying = false;
+let syncPushTimer = null;
+
+function loadSyncPreference() {
+  chrome.storage.local.get(['syncEnabled'], (data) => {
+    syncEnabled = data.syncEnabled === true;
+  });
+}
+
+function pushSync() {
+  if (!syncEnabled || syncApplying || !chrome.storage.sync) return;
+  chrome.storage.local.get(SYNC_KEYS, (data) => {
+    const updates = {};
+    for (const key of SYNC_KEYS) {
+      if (data[key] === undefined) continue;
+      let size = 0;
+      try { size = JSON.stringify({ [key]: data[key] }).length; } catch (_) { continue; }
+      if (size > 7800) {
+        logRoute('ERROR', 'Sync', `поле ${key} слишком большое для chrome.storage.sync (${size} байт)`);
+        continue;
+      }
+      updates[key] = data[key];
+    }
+    if (Object.keys(updates).length === 0) return;
+    chrome.storage.sync.set(updates, () => {
+      if (chrome.runtime.lastError) {
+        logRoute('ERROR', 'Sync', chrome.runtime.lastError.message);
+      }
+    });
+  });
+}
+
+function scheduleSyncPush() {
+  if (!syncEnabled || syncPushTimer) return;
+  syncPushTimer = setTimeout(() => {
+    syncPushTimer = null;
+    pushSync();
+  }, 600);
+}
+
+function pullSync() {
+  return new Promise((resolve) => {
+    if (!chrome.storage.sync) { resolve(false); return; }
+    chrome.storage.sync.get(SYNC_KEYS, (data) => {
+      const updates = {};
+      for (const key of SYNC_KEYS) {
+        if (data[key] !== undefined) updates[key] = data[key];
+      }
+      if (Object.keys(updates).length === 0) { resolve(false); return; }
+      syncApplying = true;
+      chrome.storage.local.set(updates, () => {
+        syncApplying = false;
+        logRoute('CONFIG', 'Sync', 'правила и настройки загружены из chrome.storage.sync');
+        resolve(true);
+      });
+    });
+  });
+}
+
+function loadAutoSwitchPreference() {
+  chrome.storage.local.get(['autoSwitchEnabled'], (data) => {
+    autoSwitchEnabled = data.autoSwitchEnabled !== false;
+  });
+}
 
 function loadNotificationPreference() {
   chrome.storage.local.get(['notificationsEnabled'], (data) => {
@@ -733,6 +812,7 @@ function recordProxyFailure(message, options) {
 }
 
 async function switchToFallbackProxy(reason) {
+  if (!autoSwitchEnabled) return;
   const proxies = cachedConfig.proxies.filter(isProxyConfigured);
   if (proxies.length < 2) {
     const active = findProxyById(cachedConfig.proxies, cachedConfig.activeProxyId);
@@ -1532,18 +1612,34 @@ async function probeActiveProxy(options = {}) {
 
 function recordProxyHealth(proxy, status, details = {}) {
   if (!proxy || !proxy.id) return;
-  chrome.storage.local.get(['proxyHealth'], (data) => {
+  const id = String(proxy.id);
+  chrome.storage.local.get(['proxyHealth', 'proxyHistory'], (data) => {
     const health = data.proxyHealth && typeof data.proxyHealth === 'object'
       ? data.proxyHealth
       : {};
-    health[String(proxy.id)] = {
+    const latencyMs = Math.max(0, Math.round(Number(details.latencyMs) || 0));
+    health[id] = {
       status,
-      latencyMs: Math.max(0, Math.round(Number(details.latencyMs) || 0)),
+      latencyMs,
       ip: details.ip ? String(details.ip) : null,
       message: details.message ? String(details.message).slice(0, 300) : '',
       checkedAt: Date.now()
     };
-    chrome.storage.local.set({ proxyHealth: health });
+
+    // История нужна для джиттера и мини-графика в панели.
+    const history = data.proxyHistory && typeof data.proxyHistory === 'object'
+      ? data.proxyHistory
+      : {};
+    if (status === 'online' && latencyMs > 0) {
+      const points = Array.isArray(history[id]) ? history[id].slice() : [];
+      points.push({ at: Date.now(), latency: latencyMs });
+      if (points.length > 60) points.splice(0, points.length - 60);
+      history[id] = points;
+    } else if (!Array.isArray(history[id])) {
+      history[id] = [];
+    }
+
+    chrome.storage.local.set({ proxyHealth: health, proxyHistory: history });
   });
 }
 
@@ -1558,7 +1654,7 @@ function wait(ms) {
  * сам список НЕ переупорядочивается — это исключало «качание» между серверами.
  */
 async function switchToBestProxy(currentId) {
-  if (switchInFlight || testSession || probeSession) return false;
+  if (!autoSwitchEnabled || switchInFlight || testSession || probeSession) return false;
   switchInFlight = true;
   try {
     const configured = cachedConfig.proxies.filter(isProxyConfigured);
@@ -1621,7 +1717,7 @@ function getProxyHealth() {
  * подтверждаем пингом перед переключением, чтобы не уйти в мёртвый сервер.
  */
 async function switchToFasterProxy(activeProxy, activeLatencyMs) {
-  if (switchInFlight || testSession || probeSession) return false;
+  if (!autoSwitchEnabled || switchInFlight || testSession || probeSession) return false;
   switchInFlight = true;
   try {
     return await switchToFasterProxyCore(activeProxy, activeLatencyMs);
@@ -1686,7 +1782,16 @@ async function checkActiveProxyHealth() {
     activeHealthFailures = 0;
     // Активный доступен — держим его. Переключаемся только на заметно более
     // быстрый сервер, иначе не трогаем (защита от «качания» из-за шума пинга).
-    await switchToFasterProxy(activeProxy, result.latencyMs);
+    if (autoSwitchEnabled) await switchToFasterProxy(activeProxy, result.latencyMs);
+    return;
+  }
+
+  if (!autoSwitchEnabled) {
+    if (Date.now() - lastHealthIssueAt > 5 * 60 * 1000) {
+      lastHealthIssueAt = Date.now();
+      logRoute('ERROR', 'Proxy health', `${proxyLabel(activeProxy)} не отвечает, автопереключение выключено`);
+      setIssue('proxy', `Прокси ${proxyLabel(activeProxy)} не отвечает`);
+    }
     return;
   }
 
@@ -1915,6 +2020,17 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     return true;
   }
 
+  if (request.action === 'syncPull') {
+    if (!syncEnabled) {
+      sendResponse({ success: false, error: 'sync-disabled' });
+      return true;
+    }
+    pullSync()
+      .then((ok) => sendResponse({ success: ok }))
+      .catch((error) => sendResponse({ success: false, error: String(error && error.message || error) }));
+    return true;
+  }
+
   if (request.action === 'acknowledgeIssue') {
     if (lastIssue) {
       acknowledgedIssueKey = `${lastIssue.kind}:${lastIssue.message}`;
@@ -2068,6 +2184,18 @@ chrome.storage.onChanged.addListener((changes) => {
     }
   }
 
+  if (changes.autoSwitchEnabled) {
+    autoSwitchEnabled = changes.autoSwitchEnabled.newValue !== false;
+  }
+
+  if (changes.syncEnabled) {
+    syncEnabled = changes.syncEnabled.newValue === true;
+    if (syncEnabled) pushSync();
+  }
+  if (syncEnabled && !syncApplying && SYNC_KEYS.some(key => changes[key])) {
+    scheduleSyncPush();
+  }
+
   const relevant = ['proxyList', 'directList', 'proxies', 'activeProxyId', 'extensionEnabled', 'autoProxyEnabled', 'killSwitchEnabled'];
   if (!relevant.some(key => changes[key])) return;
 
@@ -2077,8 +2205,25 @@ chrome.storage.onChanged.addListener((changes) => {
   });
 });
 
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === RESTORE_ALARM) {
+if (chrome.storage.sync && chrome.storage.sync.onChanged) {
+  chrome.storage.sync.onChanged.addListener((changes) => {
+    if (!syncEnabled || syncApplying) return;
+    const updates = {};
+    Object.keys(changes).forEach(key => {
+      if (SYNC_KEYS.includes(key) && changes[key].newValue !== undefined) {
+        updates[key] = changes[key].newValue;
+      }
+    });
+    if (Object.keys(updates).length === 0) return;
+    syncApplying = true;
+    chrome.storage.local.set(updates, () => {
+      syncApplying = false;
+      logRoute('CONFIG', 'Sync', 'получены изменения из chrome.storage.sync');
+    });
+  });
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {  if (alarm.name === RESTORE_ALARM) {
     if (testSession) {
       logRoute('CONFIG', 'Test restored', 'Тестовый режим снят по таймауту');
       testSession = null;
@@ -2117,6 +2262,8 @@ if (chrome.notifications && chrome.notifications.onClicked) {
 restoreTabDomains();
 initStats();
 loadNotificationPreference();
+loadAutoSwitchPreference();
+loadSyncPreference();
 
 chrome.storage.local.get(['lastProxyError', 'lastIssue'], (data) => {
   if (data.lastProxyError && typeof data.lastProxyError === 'object') {
