@@ -667,8 +667,29 @@ function generatePACondition(pattern, result) {
 }
 
 /**
+ * Сервисы определения внешнего IP. PAC всегда пускает их строго через активный
+ * прокси, чтобы проверка показывала состояние выбранного сервера, а не
+ * резервного и не прямое подключение.
+ *
+ * Список должен совпадать с IP_CHECK_ENDPOINTS в background.js: если сервис
+ * недоступен через прокси, проверка переключается на следующий, а не считает
+ * рабочий прокси мёртвым.
+ */
+const IP_CHECK_HOSTS = ['api.ipify.org', 'api64.ipify.org', 'ipinfo.io'];
+
+/**
+ * Условие PAC «это запрос к сервису проверки IP».
+ * @returns {string}
+ */
+function buildIpCheckCondition() {
+  return IP_CHECK_HOSTS
+    .map(host => `host === "${host}" || host.endsWith(".${host}")`)
+    .join(' || ');
+}
+
+/**
  * Генерирует PAC-скрипт на основе конфигурации.
- * Проверка внешнего IP (api.ipify.org) идёт строго через активный прокси:
+ * Проверка внешнего IP идёт строго через активный прокси:
  * так тест показывает состояние выбранного сервера, а не резервного.
  * @param {object} config
  * @returns {string}
@@ -680,9 +701,7 @@ function generatePAC(config) {
   const chain = buildProxyReturnChain(cfg.proxies || [], activeProxy, killSwitch);
   const activeRoute = isProxyConfigured(activeProxy) ? proxyToPacString(activeProxy) : 'DIRECT';
 
-  const ipCheck = '  if (host === "api.ipify.org" || host === "api64.ipify.org" || ' +
-    'host.endsWith(".api.ipify.org") || host.endsWith(".api64.ipify.org")) ' +
-    `return "${escapePacString(activeRoute)}";\n`;
+  const ipCheck = `  if (${buildIpCheckCondition()}) return "${escapePacString(activeRoute)}";\n`;
 
   if (!chain) {
     return 'function FindProxyForURL(url, host) {\n' + ipCheck +

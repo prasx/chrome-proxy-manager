@@ -203,6 +203,12 @@ test('background starts, applies PAC and answers auth challenges', async () => {
   assert.equal(credentials.authCredentials.username, 'user');
   assert.equal(credentials.authCredentials.password, 'secret');
 
+  // Для авторизации сайта колбэк тоже обязателен, иначе Chrome ждёт до таймаута.
+  const siteAuth = await new Promise(resolve => {
+    authListener({ isProxy: false, challenger: {} }, resolve);
+  });
+  assert.equal(Object.keys(siteAuth).length, 0);
+
   events.beforeRequest.emit({
     url: 'https://example.com/page', tabId: 7, type: 'main_frame', requestId: '1'
   });
@@ -290,7 +296,7 @@ test('health check switches to a working reserve and records health', async () =
 
   try {
     events.alarm.emit({ name: 'proxyManagerHealth' });
-    await delay(1600);
+    await delay(2200);
 
     const status = await sendMessage({ action: 'getProxyStatus' });
     assert.equal(status.activeProxy.id, 'p2');
@@ -312,19 +318,19 @@ test('switches to the fastest available proxy when active is down, not the first
   await sendMessage({ action: 'getProxyStatus' });
 
   const originalFetch = sandbox.fetch;
-  let pingCalls = 0;
   sandbox.fetch = async (url) => {
     if (String(url).includes('ipify')) throw new Error('active proxy is down');
-    // Каждый ping идёт через свой сервер: первый вызов — p2 (медленный), второй — p3 (быстрый).
-    pingCalls += 1;
-    await delay(pingCalls === 1 ? 120 : 20);
+    // Запросы к сервисам идут параллельно: задержку определяет прокси,
+    // через который сейчас идёт проверка (видно по первой строке тестового PAC).
+    const pac = proxyValue.pacScript ? proxyValue.pacScript.data : '';
+    await delay(/return "PROXY 10\.0\.0\.2:1081";/.test(pac) ? 120 : 20);
     return { ok: true, status: 204, json: async () => ({}) };
   };
 
   try {
     resetSwitchCooldown();
     events.alarm.emit({ name: 'proxyManagerHealth' });
-    await delay(2000);
+    await delay(2600);
 
     const status = await sendMessage({ action: 'getProxyStatus' });
     assert.equal(status.activeProxy.id, 'p3', 'должен выбрать самый быстрый (p3), а не первый доступный (p2)');
@@ -359,7 +365,7 @@ test('keeps the active proxy when it is already the fastest available', async ()
   try {
     resetSwitchCooldown();
     events.alarm.emit({ name: 'proxyManagerHealth' });
-    await delay(1200);
+    await delay(1600);
 
     const status = await sendMessage({ action: 'getProxyStatus' });
     assert.equal(status.activeProxy.id, 'p1', 'активный должен остаться, если он уже самый быстрый');
@@ -392,11 +398,99 @@ test('switches to a clearly faster available proxy while active is healthy', asy
   try {
     resetSwitchCooldown();
     events.alarm.emit({ name: 'proxyManagerHealth' });
-    await delay(1500);
+    await delay(2000);
 
     const status = await sendMessage({ action: 'getProxyStatus' });
     assert.equal(status.activeProxy.id, 'p3', 'должен переключиться на заметно более быстрый доступный сервер');
   } finally {
     sandbox.fetch = originalFetch;
   }
+});
+
+test('explicit test reports the protocol that actually works when the type is wrong', async () => {
+  store.proxies = [
+    { id: 'p1', name: 'Main', host: '10.0.0.1', port: 1080, type: 'SOCKS5', enabled: true },
+    { id: 'p10', name: 'WrongSOCKS', host: '10.10.10.10', port: 1080, type: 'SOCKS5', enabled: true }
+  ];
+  store.activeProxyId = 'p1';
+  await sendMessage({ action: 'getProxyStatus' });
+
+  const originalFetch = sandbox.fetch;
+  sandbox.fetch = async () => {
+    const pac = proxyValue.pacScript ? proxyValue.pacScript.data : '';
+    // Сервер — обычный HTTP-прокси: на SOCKS-рукопожатие он не отвечает.
+    // Первая строка PAC — проба конкретного сервера, её и проверяем.
+    if (/return "SOCKS5 10\.10\.10\.10:1080";/.test(pac)) throw new Error('Failed to fetch');
+    return { ok: true, status: 204, json: async () => ({}) };
+  };
+
+  try {
+    const result = await sendMessage({ action: 'testProxy', proxyId: 'p10' });
+    assert.equal(result.success, false);
+    assert.equal(result.error, 'type-mismatch');
+    assert.equal(result.suggestedType, 'PROXY');
+    assert.match(result.message, /HTTP/);
+    await delay(50);
+    assert.equal(store.proxyHealth.p10.status, 'offline');
+  } finally {
+    sandbox.fetch = originalFetch;
+  }
+});
+
+test('a blocked IP-check service does not mark a working proxy as down', async () => {
+  store.proxies = [
+    { id: 'p11', name: 'HTTP proxy', host: '10.20.20.20', port: 3128, type: 'PROXY', enabled: true }
+  ];
+  store.activeProxyId = 'p11';
+  await sendMessage({ action: 'getProxyStatus' });
+
+  const originalFetch = sandbox.fetch;
+  sandbox.fetch = async (url) => {
+    const value = String(url);
+    // Прокси не пропускает сервисы определения IP, но туннель работает.
+    if (value.includes('ipify') || value.includes('ipinfo')) throw new Error('Failed to fetch');
+    return { ok: true, status: 204, json: async () => ({}) };
+  };
+
+  try {
+    const result = await sendMessage({ action: 'testProxy', proxyId: 'p11' });
+    assert.equal(result.success, true);
+    assert.equal(result.ip, null);
+    assert.equal(result.note, 'ip-service-unreachable');
+    await delay(50);
+    assert.equal(store.proxyHealth.p11.status, 'online');
+  } finally {
+    sandbox.fetch = originalFetch;
+  }
+});
+
+test('SOCKS5 with credentials explains the Chrome auth limitation', async () => {
+  store.proxies = [
+    {
+      id: 'p12', name: 'Dante', host: '10.30.30.30', port: 1080,
+      type: 'SOCKS5', enabled: true, username: 'user', password: 'secret'
+    }
+  ];
+  store.activeProxyId = 'p12';
+  await sendMessage({ action: 'getProxyStatus' });
+
+  const originalFetch = sandbox.fetch;
+  sandbox.fetch = async () => { throw new Error('Failed to fetch'); };
+
+  try {
+    const result = await sendMessage({ action: 'testProxy', proxyId: 'p12' });
+    assert.equal(result.success, false);
+    assert.match(result.message, /Chrome не поддерживает логин и пароль для SOCKS/);
+  } finally {
+    sandbox.fetch = originalFetch;
+  }
+});
+
+test('net error hints explain transport failures, not auth', () => {
+  const reset = vm.runInContext('describeNetError("net::ERR_CONNECTION_RESET")', sandbox);
+  assert.match(reset, /сброшено/);
+  const refused = vm.runInContext('describeNetError("net::ERR_CONNECTION_REFUSED")', sandbox);
+  assert.match(refused, /закрыт/);
+  const timeout = vm.runInContext('describeNetError("net::ERR_TIMED_OUT")', sandbox);
+  assert.match(timeout, /Таймаут/);
 });

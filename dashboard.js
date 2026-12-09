@@ -310,9 +310,13 @@ function renderTestResult(result) {
   if (!result) return '<span class="server-test">—</span>';
   if (result.state === 'checking') return '<span class="server-test">Проверка…</span>';
   if (result.state === 'success') {
-    const ip = result.ip ? `IP ${escapeHtml(result.ip)}` : '';
     const latency = `${Math.round(result.latencyMs || 0)} мс`;
-    return `<span class="server-test is-good">${ip}${ip ? '<span class="server-test__detail">, ' + latency + '</span>' : latency}</span>`;
+    if (!result.ip) {
+      // Прокси отвечает, но сервис определения IP через него недоступен.
+      return `<span class="server-test is-good">Работает<span class="server-test__detail">, ${latency}</span></span>`;
+    }
+    const ip = `IP ${escapeHtml(result.ip)}`;
+    return `<span class="server-test is-good">${ip}<span class="server-test__detail">, ${latency}</span></span>`;
   }
   return `<span class="server-test is-error">Ошибка<span class="server-test__detail">${escapeHtml(result.message || 'Прокси недоступен')}</span></span>`;
 }
@@ -452,9 +456,11 @@ function runServerTest(proxyId, button) {
       resolve(result);
     };
 
+    // Явная проверка ждёт медленный прокси до 8 секунд, затем диагностика
+    // проверяет туннель и альтернативные типы — суммарно до ~17 секунд.
     timer = setTimeout(() => {
       finish({ state: 'error', message: 'Таймаут проверки' });
-    }, 6000);
+    }, 25000);
 
     chrome.runtime.sendMessage({ action: 'testProxy', proxyId: id }, (response) => {
       const error = chrome.runtime.lastError;
@@ -617,7 +623,7 @@ $('serversTestAllBtn').addEventListener('click', () => {
 });
 
 $('serversAddBtn').addEventListener('click', () => {
-  chrome.storage.local.get(['proxies'], (result) => {
+  chrome.storage.local.get(['proxies', 'activeProxyId'], (result) => {
     const proxies = Array.isArray(result.proxies) ? result.proxies : [];
     const id = crypto.randomUUID();
     proxies.push({
@@ -630,7 +636,13 @@ $('serversAddBtn').addEventListener('click', () => {
       username: '',
       password: ''
     });
-    chrome.storage.local.set({ proxies }, () => {
+    // Если основного сервера ещё нет, первый добавленный сразу становится
+    // основным: иначе браузер продолжает ходить через старую запись,
+    // а новая строка выглядит «настроенной», но не используется.
+    const hasActive = proxies.some(p => sameProxyId(p.id, result.activeProxyId));
+    const updates = { proxies };
+    if (!hasActive) updates.activeProxyId = id;
+    chrome.storage.local.set(updates, () => {
       loadData(() => {
         const input = document.querySelector(`#serversTableBody input[data-id="${CSS.escape(id)}"][data-field="host"]`);
         if (input) input.focus();

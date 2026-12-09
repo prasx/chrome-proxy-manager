@@ -231,8 +231,8 @@ function probe() {
   };
 
   state.probeTimer = setTimeout(() => {
-    done({ success: false, error: 'timeout', message: 'Прокси не ответил за 6 секунд' });
-  }, 6000);
+    done({ success: false, error: 'timeout', message: 'Прокси не ответил за 12 секунд' });
+  }, 12000);
 
   try {
     chrome.runtime.sendMessage({ action: 'probeActiveProxy' }, (response) => {

@@ -194,6 +194,11 @@ test('generated PAC routes real URLs correctly', () => {
     proxyFor('https://api.ipify.org/?format=json', 'api.ipify.org'),
     'SOCKS5 a.test:1080'
   );
+  assert.equal(
+    proxyFor('https://ipinfo.io/json', 'ipinfo.io'),
+    'SOCKS5 a.test:1080',
+    'второй сервис определения IP тоже идёт строго через активный прокси'
+  );
 
   const killSwitch = {};
   vm.runInNewContext(generatePAC({ ...config, killSwitchEnabled: true }), killSwitch);

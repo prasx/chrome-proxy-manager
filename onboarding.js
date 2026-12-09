@@ -117,7 +117,9 @@ function testProxy() {
         return;
       }
       if (response.success) {
-        setTestResult(`Прокси отвечает: IP ${response.ip}, ${Math.round(response.latencyMs || 0)} мс`, 'success');
+        setTestResult(response.ip
+          ? `Прокси отвечает: IP ${response.ip}, ${Math.round(response.latencyMs || 0)} мс`
+          : `Прокси отвечает, ${Math.round(response.latencyMs || 0)} мс (сервис определения IP недоступен)`, 'success');
       } else {
         setTestResult(response.message || 'Прокси недоступен', 'error');
       }

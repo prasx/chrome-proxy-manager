@@ -90,6 +90,13 @@ let lastStatsSaveAt = 0;
 
 /** Активный тест: в это время нельзя перезаписывать PAC обычной конфигурацией. */
 let testSession = null;
+/**
+ * Активная проверка активного прокси. Смена PAC во время сетевого запроса
+ * заставляет Chrome закрыть соединение до отправки заголовков (в логах прокси
+ * это выглядит как transaction-end-before-headers), поэтому на время проверки
+ * изменения конфигурации откладываются.
+ */
+let probeSession = false;
 let lastProxyError = null;
 let lastIssue = null;
 let acknowledgedIssueKey = '';
@@ -194,12 +201,12 @@ function onConfigReady(cb) {
 }
 
 function flushApplyIdleWaiters() {
-  if (applyInFlight || testSession) return;
+  if (applyInFlight || testSession || probeSession) return;
   applyIdleWaiters.splice(0).forEach(cb => cb());
 }
 
 function whenApplyIdle(cb) {
-  if (!applyInFlight && !testSession) { cb(); return; }
+  if (!applyInFlight && !testSession && !probeSession) { cb(); return; }
   applyIdleWaiters.push(cb);
 }
 
@@ -245,7 +252,7 @@ function ensureConfigFresh() {
  * чтобы несколько быстрых изменений подряд не оставили устаревший PAC.
  */
 function applyProxyConfigNow() {
-  if (testSession) {
+  if (testSession || probeSession) {
     applyPending = true;
     return;
   }
@@ -628,13 +635,28 @@ async function switchToFallbackProxy(reason) {
 
 // ===================== АВТОРИЗАЦИЯ ПРОКСИ =====================
 
+let lastAuthSuccessLogAt = 0;
+
 function handleAuthRequired(details, callback) {
   if (!details || !details.isProxy) {
-    return; // обычная авторизация сайта — не вмешиваемся
+    // Авторизацию сайта отдаём Chrome, но колбэк обязателен: с asyncBlocking
+    // Chrome ждёт ответа и без него держит запрос до таймаута.
+    callback({});
+    return;
   }
 
-  const proxy = findProxyForAuthChallenge(details.challenger, cachedConfig.proxies, cachedConfig.activeProxyId);
+  const challenger = details.challenger;
+  const where = challenger && challenger.host
+    ? `${challenger.host}:${challenger.port}`
+    : 'прокси';
+  const now = Date.now();
+
+  const proxy = findProxyForAuthChallenge(challenger, cachedConfig.proxies, cachedConfig.activeProxyId);
   if (proxy) {
+    if (now - lastAuthSuccessLogAt > 10000) {
+      lastAuthSuccessLogAt = now;
+      logRoute('CONFIG', 'Proxy auth', `${where} — отправлены учётные данные`);
+    }
     callback({
       authCredentials: {
         username: String(proxy.username || ''),
@@ -644,13 +666,8 @@ function handleAuthRequired(details, callback) {
     return;
   }
 
-  const now = Date.now();
   if (now - lastAuthWarningAt > 10000) {
     lastAuthWarningAt = now;
-    const challenger = details.challenger;
-    const where = challenger && challenger.host
-      ? `${challenger.host}:${challenger.port}`
-      : 'прокси';
     logRoute('ERROR', 'Proxy auth', `Требуется логин и пароль для ${where}`);
     setIssue('auth', `Требуется логин и пароль для ${where}`);
   }
@@ -886,6 +903,7 @@ function maybeAutoProxy(details) {
 }
 
 chrome.webRequest.onErrorOccurred.addListener((details) => {
+  rememberProbeNetError(details);
   const state = tabLoadTimers.get(details.tabId);
   if (state) state.pendingRequests.delete(details.requestId);
   maybeAutoProxy(details);
@@ -1032,7 +1050,7 @@ function setProxyValue(value) {
 
 function buildTestPac(proxy) {
   const route = escapePacString(proxyToPacString(proxy));
-  const hosts = ['api.ipify.org', 'api64.ipify.org', 'www.gstatic.com', 'cp.cloudflare.com'];
+  const hosts = IP_CHECK_HOSTS.concat(['www.gstatic.com', 'cp.cloudflare.com']);
   const probe = hosts
     .map(host => `(host.toLowerCase() === "${host}" || host.toLowerCase().endsWith(".${host}"))`)
     .join(' || ');
@@ -1047,31 +1065,54 @@ function buildTestPac(proxy) {
   return `function FindProxyForURL(url, host){${probeLine}return "DIRECT";}`;
 }
 
-async function fetchExternalIp(options = {}) {
-  const endpoints = [
-    'https://api.ipify.org?format=json',
-    'https://api64.ipify.org?format=json'
-  ];
-  const timeoutMs = Math.max(800, Math.min(5000, Number(options.timeoutMs) || 2200));
-  let lastError = null;
+/** Сервисы определения IP: должны совпадать с IP_CHECK_HOSTS в shared.js. */
+const IP_CHECK_ENDPOINTS = [
+  { url: 'https://api.ipify.org?format=json', parse: data => data && (data.ip || data.origin) },
+  { url: 'https://ipinfo.io/json', parse: data => data && data.ip }
+];
 
-  for (const endpoint of endpoints) {
-    const started = Date.now();
-    try {
-      const response = await fetch(endpoint + '&_=' + Date.now(), {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(timeoutMs)
-      });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const data = await response.json();
-      const ip = data && (data.ip || data.origin);
-      if (!ip) throw new Error('Пустой ответ от сервиса проверки IP');
-      return { ip: String(ip), latencyMs: Date.now() - started };
-    } catch (error) {
-      lastError = error;
+/**
+ * Возвращает первый успешный результат. Запросы идут параллельно: один из
+ * сервисов проверки IP может быть заблокирован прокси, и последовательный
+ * перебор превращал бы рабочий прокси в «недоступный».
+ */
+function firstSuccessful(tasks) {
+  return new Promise((resolve, reject) => {
+    const list = tasks || [];
+    if (list.length === 0) {
+      reject(new Error('Нет адресов для проверки'));
+      return;
     }
-  }
-  throw lastError || new Error('Сервис проверки IP недоступен');
+    let pending = list.length;
+    const errors = [];
+    list.forEach(task => {
+      Promise.resolve().then(task).then(resolve, (error) => {
+        errors.push(error);
+        pending -= 1;
+        if (pending === 0) reject(errors[0] || new Error('Проверка не удалась'));
+      });
+    });
+  });
+}
+
+function withCacheBuster(url) {
+  return url + (url.includes('?') ? '&' : '?') + '_=' + Date.now();
+}
+
+async function fetchExternalIp(options = {}) {
+  const timeoutMs = Math.max(800, Math.min(15000, Number(options.timeoutMs) || 6000));
+  const started = Date.now();
+
+  return firstSuccessful(IP_CHECK_ENDPOINTS.map(endpoint => async () => {
+    const response = await fetch(withCacheBuster(endpoint.url), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const ip = endpoint.parse(await response.json());
+    if (!ip) throw new Error('Пустой ответ от сервиса проверки IP');
+    return { ip: String(ip), latencyMs: Date.now() - started };
+  }));
 }
 
 /**
@@ -1083,23 +1124,159 @@ async function fetchFastPing(options = {}) {
     'https://www.gstatic.com/generate_204',
     'https://cp.cloudflare.com/generate_204'
   ];
-  const timeoutMs = Math.max(600, Math.min(3000, Number(options.timeoutMs) || 1600));
-  let lastError = null;
+  const timeoutMs = Math.max(600, Math.min(6000, Number(options.timeoutMs) || 3000));
+  const started = Date.now();
 
-  for (const endpoint of endpoints) {
-    const started = Date.now();
-    try {
-      const response = await fetch(endpoint + '?_=' + Date.now(), {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(timeoutMs)
-      });
-      if (!response.ok && response.status !== 204) throw new Error('HTTP ' + response.status);
-      return { latencyMs: Date.now() - started };
-    } catch (error) {
-      lastError = error;
-    }
+  return firstSuccessful(endpoints.map(endpoint => async () => {
+    const response = await fetch(withCacheBuster(endpoint), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!response.ok && response.status !== 204) throw new Error('HTTP ' + response.status);
+    return { latencyMs: Date.now() - started };
+  }));
+}
+
+/**
+ * Ставит тестовый PAC для одного прокси и делает пробу через него.
+ * Вызывающий обязан удерживать testSession, иначе обычная конфигурация
+ * перезапишет PAC во время проверки.
+ */
+async function probeThroughProxy(proxy, options = {}) {
+  const opts = options || {};
+  await setProxyValue({
+    mode: 'pac_script',
+    pacScript: { data: buildTestPac(proxy) }
+  });
+  // settings.set отдаёт колбэк раньше, чем сетевой стек полностью переключится
+  // на новый PAC. Запрос, отправленный в этот момент, Chrome может отменить,
+  // закрыв соединение с прокси до заголовков.
+  await wait(300);
+  return opts.fast
+    ? fetchFastPing({ timeoutMs: opts.timeoutMs })
+    : fetchExternalIp({ timeoutMs: opts.timeoutMs });
+}
+
+/**
+ * Типы, которыми стоит проверить прокси, если текущий не отвечает.
+ * Типичный признак — прокси видит TCP-соединение, но не HTTP-запрос:
+ * клиент говорит SOCKS-рукопожатием или TLS вместо CONNECT.
+ * @returns {string[]}
+ */
+function alternateProxyTypes(type) {
+  const normalized = normalizeProxyType(type);
+  if (normalized === 'SOCKS' || normalized === 'SOCKS5') return ['PROXY', 'HTTPS'];
+  if (normalized === 'HTTPS') return ['PROXY', 'SOCKS5'];
+  if (normalized === 'PROXY') return ['HTTPS', 'SOCKS5'];
+  return [];
+}
+
+function typeMismatchMessage(proxy, workingType) {
+  const current = displayProxyType(proxy && proxy.type);
+  const working = displayProxyType(workingType);
+  return `Неверный тип: сервер работает как ${working}, а выбран ${current}. Смените тип в настройках сервера.`;
+}
+
+/** Ошибки Chrome по запросам к сервисам проверки IP за последние секунды. */
+let probeNetErrors = [];
+
+function rememberProbeNetError(details) {
+  if (!details || !details.error) return;
+  let host = '';
+  try { host = new URL(details.url).hostname.toLowerCase(); } catch (_) { return; }
+  const isProbe = IP_CHECK_HOSTS.some(base => host === base || host.endsWith('.' + base));
+  if (!isProbe) return;
+  probeNetErrors.push({ code: String(details.error), at: Date.now() });
+  if (probeNetErrors.length > 20) probeNetErrors = probeNetErrors.slice(-20);
+}
+
+function lastProbeNetError(windowMs = 15000) {
+  const cutoff = Date.now() - windowMs;
+  for (let i = probeNetErrors.length - 1; i >= 0; i -= 1) {
+    if (probeNetErrors[i].at >= cutoff) return probeNetErrors[i].code;
   }
-  throw lastError || new Error('Ping не удался');
+  return '';
+}
+
+function describeNetError(code) {
+  const value = String(code || '');
+  if (/ERR_SOCKS_CONNECTION_FAILED|ERR_SOCKS_CONNECTION_HOST_UNREACHABLE/.test(value)) {
+    return ' Chrome не установил SOCKS-соединение — вероятно, неверный тип прокси.';
+  }
+  if (/ERR_PROXY_CONNECTION_FAILED/.test(value)) {
+    return ' Chrome не смог соединиться с прокси.';
+  }
+  if (/ERR_TUNNEL_CONNECTION_FAILED/.test(value)) {
+    return ' Прокси не пропускает HTTPS-туннель (CONNECT).';
+  }
+  if (/ERR_PROXY_AUTH_UNSUPPORTED|ERR_PROXY_AUTH_REQUESTED/.test(value)) {
+    return ' Прокси требует авторизацию, и учётные данные не приняты.';
+  }
+  if (/ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_CONNECTION_ABORTED/.test(value)) {
+    return ' Соединение с прокси сброшено — проверьте фаервол, DPI и порт прокси.';
+  }
+  if (/ERR_CONNECTION_REFUSED/.test(value)) {
+    return ' Порт прокси закрыт или сервис не слушает.';
+  }
+  if (/ERR_ADDRESS_UNREACHABLE|ERR_NETWORK_ACCESS_DENIED/.test(value)) {
+    return ' Адрес прокси недоступен из этой сети.';
+  }
+  if (/ERR_TIMED_OUT|ERR_CONNECTION_TIMED_OUT/.test(value)) {
+    return ' Таймаут соединения.';
+  }
+  if (/ERR_CERT|ERR_SSL/.test(value)) {
+    return ' Ошибка TLS с прокси — проверьте, нужен ли тип HTTPS.';
+  }
+  return value ? ` Код ошибки Chrome: ${value}.` : '';
+}
+
+/**
+ * Chrome не передаёт логин и пароль для SOCKS4/SOCKS5: в рукопожатии он
+ * предлагает только «без авторизации». Если пользователь их указал, прямо
+ * говорим об ограничении, а не показываем «недоступен».
+ */
+function describeSocksAuthHint(proxy) {
+  if (!proxy || !isSocksProxyType(proxy.type)) return '';
+  if (String(proxy.username || '').trim() === '' && String(proxy.password || '').trim() === '') return '';
+  return ' Chrome не поддерживает логин и пароль для SOCKS4/5 — если сервер требует авторизацию, нужна привязка по IP или HTTP-прокси.';
+}
+
+function failureMessage(error, proxy) {
+  const base = friendlyProbeError(error).replace(/[.\s]+$/, '');
+  const netHint = /таймаут/i.test(base) ? '' : describeNetError(lastProbeNetError());
+  return base.charAt(0).toUpperCase() + base.slice(1) + '.' + netHint + describeSocksAuthHint(proxy);
+}
+
+/**
+ * Разбор провала явной проверки:
+ * 1) прокси может работать, а сервис определения IP — блокироваться;
+ * 2) прокси может говорить другим протоколом, чем указан в настройках.
+ * @returns {Promise<null|{kind: 'tunnel-ok'|'type-mismatch', latencyMs: number, workingType?: string, message?: string}>}
+ */
+async function diagnoseProxyProblem(proxy, options = {}) {
+  const timeoutMs = Math.min(2500, Number(options.timeoutMs) || 2500);
+
+  try {
+    const ping = await probeThroughProxy(proxy, { fast: true, timeoutMs });
+    return { kind: 'tunnel-ok', latencyMs: ping.latencyMs };
+  } catch (_) { /* проверяем альтернативный тип */ }
+
+  const candidates = alternateProxyTypes(proxy.type);
+  if (candidates.length === 0) return null;
+
+  for (const type of candidates) {
+    try {
+      const candidate = { ...proxy, type };
+      const ping = await probeThroughProxy(candidate, { fast: true, timeoutMs });
+      return {
+        kind: 'type-mismatch',
+        workingType: type,
+        message: typeMismatchMessage(proxy, type),
+        latencyMs: ping.latencyMs
+      };
+    } catch (_) { /* пробуем следующий тип */ }
+  }
+  return null;
 }
 
 async function runProxyTest(proxyId, options = {}) {
@@ -1122,13 +1299,8 @@ async function runProxyTest(proxyId, options = {}) {
   }
 
   try {
-    await setProxyValue({
-      mode: 'pac_script',
-      pacScript: { data: buildTestPac(proxy) }
-    });
-    const probe = opts.fast
-      ? await fetchFastPing({ timeoutMs: opts.timeoutMs })
-      : await fetchExternalIp({ timeoutMs: opts.timeoutMs });
+    const timeoutMs = opts.timeoutMs || (opts.fast ? undefined : 8000);
+    const probe = await probeThroughProxy(proxy, { fast: opts.fast, timeoutMs });
     recordProxyHealth(proxy, 'online', probe);
     if (!opts.quiet) {
       logRoute('CONFIG', 'Proxy test',
@@ -1141,7 +1313,41 @@ async function runProxyTest(proxyId, options = {}) {
       proxy: publicProxy(proxy)
     };
   } catch (error) {
-    const message = friendlyProbeError(error);
+    const diagnosis = opts.diagnose !== false && !opts.fast
+      ? await diagnoseProxyProblem(proxy, { timeoutMs: opts.timeoutMs })
+      : null;
+
+    if (diagnosis && diagnosis.kind === 'tunnel-ok') {
+      recordProxyHealth(proxy, 'online', { latencyMs: diagnosis.latencyMs });
+      if (!opts.quiet) {
+        logRoute('CONFIG', 'Proxy test',
+          `${proxyLabel(proxy)} — туннель работает, сервис определения IP недоступен (${diagnosis.latencyMs} мс)`);
+      }
+      return {
+        success: true,
+        ip: null,
+        latencyMs: diagnosis.latencyMs,
+        note: 'ip-service-unreachable',
+        message: 'Прокси работает, но сервис определения IP недоступен',
+        proxy: publicProxy(proxy)
+      };
+    }
+
+    if (diagnosis && diagnosis.kind === 'type-mismatch') {
+      recordProxyHealth(proxy, 'offline', { message: diagnosis.message });
+      if (!opts.quiet) {
+        logRoute('ERROR', 'Proxy test failed', `${proxyLabel(proxy)} — ${diagnosis.message}`);
+      }
+      return {
+        success: false,
+        error: 'type-mismatch',
+        message: diagnosis.message,
+        suggestedType: diagnosis.workingType,
+        proxy: publicProxy(proxy)
+      };
+    }
+
+    const message = failureMessage(error, proxy);
     recordProxyHealth(proxy, 'offline', { message });
     if (!opts.quiet) {
       logRoute('ERROR', 'Proxy test failed', `${proxyLabel(proxy)} — ${message}`);
@@ -1169,8 +1375,9 @@ async function probeActiveProxy(options = {}) {
     return { success: false, error: 'no-active-proxy', message: 'Прокси не выбран или настроен не полностью' };
   }
 
+  probeSession = true;
   try {
-    const probe = await fetchExternalIp({ timeoutMs: opts.timeoutMs || 2200 });
+    const probe = await fetchExternalIp({ timeoutMs: opts.timeoutMs || 6000 });
     recordProxyHealth(activeProxy, 'online', probe);
     return {
       success: true,
@@ -1179,12 +1386,20 @@ async function probeActiveProxy(options = {}) {
       proxy: publicProxy(activeProxy)
     };
   } catch (error) {
-    const message = friendlyProbeError(error);
+    const message = failureMessage(error, activeProxy);
     recordProxyHealth(activeProxy, 'offline', { message });
     if (!opts.quiet) {
       logRoute('ERROR', 'Proxy prober', `${proxyLabel(activeProxy)} — ${message}`);
     }
     return { success: false, error: 'unreachable', message, proxy: publicProxy(activeProxy) };
+  } finally {
+    probeSession = false;
+    if (applyPending) {
+      applyPending = false;
+      applyProxyConfigNow();
+    } else {
+      flushApplyIdleWaiters();
+    }
   }
 }
 
@@ -1200,7 +1415,7 @@ function recordProxyHealth(proxy, status, details = {}) {
       status,
       latencyMs: Math.max(0, Math.round(Number(details.latencyMs) || 0)),
       ip: details.ip ? String(details.ip) : null,
-      message: details.message ? String(details.message).slice(0, 200) : '',
+      message: details.message ? String(details.message).slice(0, 300) : '',
       checkedAt: Date.now()
     };
     chrome.storage.local.set({ proxyHealth: health });
@@ -1218,7 +1433,7 @@ function wait(ms) {
  * сам список НЕ переупорядочивается — это исключало «качание» между серверами.
  */
 async function switchToBestProxy(currentId) {
-  if (switchInFlight || testSession) return false;
+  if (switchInFlight || testSession || probeSession) return false;
   switchInFlight = true;
   try {
     const configured = cachedConfig.proxies.filter(isProxyConfigured);
@@ -1286,7 +1501,7 @@ function getProxyHealth() {
  * подтверждаем пингом перед переключением, чтобы не уйти в мёртвый сервер.
  */
 async function switchToFasterProxy(activeProxy, activeLatencyMs) {
-  if (switchInFlight || testSession) return false;
+  if (switchInFlight || testSession || probeSession) return false;
   switchInFlight = true;
   try {
     return await switchToFasterProxyCore(activeProxy, activeLatencyMs);
@@ -1342,17 +1557,17 @@ async function switchToFasterProxyCore(activeProxy, activeLatencyMs) {
 }
 
 async function checkActiveProxyHealth() {
-  if (!configReady || !cachedConfig.extensionEnabled || testSession || applyInFlight) return;
+  if (!configReady || !cachedConfig.extensionEnabled || testSession || probeSession || applyInFlight) return;
 
   const activeProxy = findProxyById(cachedConfig.proxies, cachedConfig.activeProxyId);
   if (!isProxyConfigured(activeProxy)) return;
 
-  let result = await probeActiveProxy({ quiet: true, timeoutMs: 2200 });
+  let result = await probeActiveProxy({ quiet: true, timeoutMs: 6000 });
   if (result.error === 'busy' || result.error === 'disabled') return;
   if (!result.success) {
     // Один повторяющийся сбой может быть сетевым провалом, а не мёртвым прокси.
     await wait(900);
-    result = await probeActiveProxy({ quiet: true, timeoutMs: 2200 });
+    result = await probeActiveProxy({ quiet: true, timeoutMs: 6000 });
     if (result.error === 'busy' || result.error === 'disabled') return;
   }
 
