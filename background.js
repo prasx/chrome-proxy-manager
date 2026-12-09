@@ -1502,6 +1502,8 @@ async function probeActiveProxy(options = {}) {
   try {
     const probe = await fetchExternalIp({ timeoutMs: opts.timeoutMs || 6000 });
     recordProxyHealth(activeProxy, 'online', probe);
+    // Проверка прошла: соединение в порядке, информационная точка не нужна.
+    if (iconDotState === 'info') clearIconDot();
     return {
       success: true,
       ip: probe.ip,
@@ -1660,12 +1662,8 @@ async function switchToFasterProxyCore(activeProxy, activeLatencyMs) {
   });
   logRoute('AUTO', 'Proxy health',
     `${proxyLabel(activeProxy)} → ${proxyLabel(best.proxy)} (${test.latencyMs} мс, быстрее)`);
-  setIssue('fallback',
-    `Найден более быстрый прокси. Активный: ${proxyLabel(best.proxy)}`);
-  if (Date.now() - lastFallbackNotifyAt > 5 * 60 * 1000) {
-    lastFallbackNotifyAt = Date.now();
-    notifyUser('Переключение прокси', `Активный прокси: ${proxyLabel(best.proxy)}`);
-  }
+  // Это плановое ускорение, а не проблема: не показываем ни баннер, ни точку,
+  // ни системное уведомление — соединение в порядке.
   return true;
 }
 
